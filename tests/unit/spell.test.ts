@@ -182,6 +182,15 @@ test('revision id and stale results', () => {
   assert.notEqual(r3.issues[0].id, r4.issues[0].id)
 })
 
+test('inline code does not swallow following fenced block (regression)', () => {
+  const doc = '---\ntitle: Превет\n---\nТекст ашибка\n\n    Превет код\n\n```\nПревет\n```\n<!-- Превет -->\n`Превет` и <span title="Превет">слово</span>\n'
+  const ex = exclusionRanges(doc)
+  assert.ok(ex.some(e => e.kind === 'front'), 'frontmatter не исключён')
+  assert.deepEqual(proseChunks(doc).map(c => c.text), ['Текст ашибка', 'и', 'слово'])
+  const r = scanText(doc, engines, { languages: ['ru-RU', 'en-US'], yoAware: true })
+  assert.deepEqual(r.issues.map(i => i.word), ['ашибка'], 'в прозе должна остаться только «ашибка»: ' + JSON.stringify(r.issues.map(i => i.word)))
+})
+
 test('chunks: bound size, no split words, offsets map to source', () => {
   const parts: string[] = []
   for (let i = 0; i < 3000; i++) parts.push(i % 7 ? 'слово' : 'ашибка')

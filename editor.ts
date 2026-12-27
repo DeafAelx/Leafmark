@@ -7,7 +7,7 @@ import {applyTheme,resolveTheme,BUILT_IN_THEMES,type ThemeDef,type ResolvedTheme
 import {nativeBackend,browserBackend,loadStore,saveSettings,emptyState,type StoreState,type Backend} from './settings-store'
 import {defaultSettings,presetLayout,defaultLayout,freshLayout,type AppSettings} from './layout'
 import {IgnoreSet} from './spell-dict'
-import {startSpell,spellHover,closeTip,paintReadSpell} from './ui-spell'
+import {startSpell,spellHover,closeTip,paintReadSpell,refreshSpellAll} from './ui-spell'
 import {applyLayoutToTab,applyEditorThemeToTab,applyDocOverride,bindDocKey,recomputeLayouts,watchPanes} from './ui-layout'
 
 /* ===== Общее состояние (доступно UI-модулям через M) ===== */

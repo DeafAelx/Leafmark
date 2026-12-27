@@ -143,8 +143,12 @@ export function exclusionRanges(text: string): ExRange[] {
     if (!listSeen && t !== '' && /^(?: {4}|\t)/.test(r.raw)) add(ls, le, 'code')
   }
 
-  // Inline-код: пары обратных кавычек одинаковой длины, без перевода строки.
-  for (const m of text.matchAll(/(?<!`)(`+)(?!`)([^`\n]|[^`\n][\s\S]*?[^`\n])??\1(?!`)/g)) add(m.index!, m.index! + m[0].length, 'code')
+  // Inline-код: пары обратных кавычек одинаковой длины в пределах одной строки.
+  // Жадность ограничена строкой ([^`\n]+?), поэтому inline-код не «съедает» следующие строки с fenced-блоком.
+  for (const m of text.matchAll(/(?<!`)(`+)(?!`)([^`\n][^\n]*?)\1(?!`)/g)) {
+    if ((m[2] ?? '').includes('\n')) continue
+    add(m.index!, m.index! + m[0].length, 'code')
+  }
   // HTML-теги.
   for (const m of text.matchAll(/<\/?[A-Za-z][^<>]*>/g)) add(m.index!, m.index! + m[0].length, 'html')
 
