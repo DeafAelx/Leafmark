@@ -1,0 +1,17 @@
+# Тулчейн и кэши, развёрнутые локально (см. local.cmd)
+.tools/
+target/
+node_modules/
+dist/
+
+# Собранные артефакты и релизные архивы (пересобираются build.cmd)
+*.exe
+*.zip
+Leafmark.html
+gen/
+*.log
+
+# Временные файлы тестов и ОС
+tmp/
+Thumbs.db
+desktop.ini

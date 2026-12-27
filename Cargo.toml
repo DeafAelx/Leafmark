@@ -1,0 +1,17 @@
+[package]
+name="leafmark"
+version="0.2.0"
+edition="2021"
+[build-dependencies]
+tauri-build="2"
+[dependencies]
+tauri="2"
+rfd="0.15"
+serde={version="1",features=["derive"]}
+pulldown-cmark="0.13"
+regex="1"
+tempfile="3"
+base64="0.22"
+[profile.release]
+opt-level=1
+strip=true

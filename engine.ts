@@ -1,0 +1,106 @@
+import {EditorState,StateEffect,StateField,EditorSelection,Prec,Compartment} from '@codemirror/state'
+import {EditorView,Decoration,WidgetType,keymap,drawSelection,highlightActiveLine,lineNumbers} from '@codemirror/view'
+import {history,historyKeymap,defaultKeymap,indentWithTab,invertedEffects,undo,redo} from '@codemirror/commands'
+import {codeFolding,foldService,foldGutter,foldEffect,unfoldEffect,foldedRanges,unfoldAll} from '@codemirror/language'
+import {search,SearchQuery,setSearchQuery,findNext,findPrevious} from '@codemirror/search'
+import {parse} from './offline.js'
+export {undo,redo,findNext,findPrevious,unfoldAll,EditorView}
+const setBreaks=StateEffect.define(), visual=StateEffect.define()
+const breaks=StateField.define({create:()=>[],update(old,tr){
+ for(const e of tr.effects)if(e.is(setBreaks))return e.value
+ if(!tr.docChanged)return old
+ const arr=old.slice();let shift=0
+ tr.changes.iterChanges((a,b,c,d,ins)=>{const i=tr.startState.doc.lineAt(a).number-1,k=tr.startState.doc.lineAt(b).number-1-i;const n=ins.lines-1;arr.splice(i+shift,k,...Array.from({length:n},(_,j)=>old[i+Math.min(j,k-1)]||old[i]||old[0]||'\r\n'));shift+=n-k})
+ return arr
+}})
+export const normal=(s)=>s.replace(/^\uFEFF/,'').replace(/\r\n/g,'\n')
+const delimiters=s=>s.match(/\r?\n/g)||[]
+export function fileText(t){const st=t.view.state,ends=st.field(breaks);let j=0;return t.bom+st.doc.toString().replace(/\n/g,()=>ends[j++]||'\r\n')}
+class Lead extends WidgetType{
+ constructor(readonly i,readonly depth,readonly mark,readonly checked,readonly label,readonly tab,readonly coded=false){super()}
+ eq(w){return this.coded===w.coded&&this.i===w.i&&this.depth===w.depth&&this.mark===w.mark&&this.checked===w.checked&&this.label===w.label}
+ toDOM(){const el=document.createElement('span');el.contentEditable='false';const guide=document.createElement('span');guide.className='indent';guide.style.width=Math.min(this.depth*19,230)+'px';el.append(guide)
+ if(this.mark==='check'){const b=document.createElement('input');b.type='checkbox';b.checked=this.checked;b.setAttribute('aria-label',this.label||'Задача');b.onchange=()=>this.tab.op('toggle',this.i);el.append(b);if(this.coded){el.append(document.createTextNode(this.label));el.title='Для редактирования снимите отметку'}}else if(this.mark){const m=document.createElement('span');m.className='bullet';m.textContent=this.mark;el.append(m)}return el}
+}
+
+function decorate(t,doc,source){
+ const rows=parse(doc.toString()),all=[],atoms=[],depths=[];t.rows=rows;t.limits=[];t.children=[]
+ const stack=[];for(let i=0;i<rows.length;i++){while(stack.length&&stack.at(-1)!==rows[i].parent)t.children[stack.pop()]=i-1;stack.push(i)}while(stack.length)t.children[stack.pop()]=rows.length-1
+ rows.forEach((r,i)=>{
+  const l=doc.line(i+1),start=l.from,level=depths[i]=r.parent==null?0:depths[r.parent]+1
+  const cuts=[],lim=t.limits[i]={a:start,b:l.to,cuts}
+  if(source||r.kind==='raw'){if(!source)all.push(Decoration.line({class:'raw'}).range(start));return}
+  const encoded=r.done&&r.raw.startsWith('<!-- leaf64:');const offset=r.done?r.raw.indexOf(r.prefix+r.body):0
+  if(encoded||offset<0){
+   all.push(Decoration.line({class:'done'}).range(start));const widget=new Lead(i,level,'check',true,r.body,t,true);
+   const marker=Decoration.replace({widget}).range(start,l.to);all.push(marker);atoms.push(marker);lim.a=l.to;lim.coded=true;return
+  }
+  lim.a=start+offset+r.prefix.length;lim.b=lim.a+r.body.length
+  const hide=(a,b,widget=null)=>{if(b<=a)return;const d=Decoration.replace(widget?{widget}:{}).range(a,b);all.push(d);atoms.push(d);cuts.push([a,b])}
+  const mark=r.task?'check':r.kind==='ul'?'•':r.kind==='ol'?r.prefix.trim():''
+  const lead=new Lead(i,level,mark,r.done,r.body,t)
+  if(lim.a>start)hide(start,lim.a,lead);else if(level)all.push(Decoration.widget({widget:lead,side:-1}).range(start))
+  hide(lim.b,l.to)
+  all.push(Decoration.line({class:[r.done?'done':'',r.level?'heading h'+r.level:'',r.kind==='q'?'quote':''].join(' ')}).range(start))
+  const pat=/(`)([^`\n]+)`|(\*\*|~~|__|\*|_)(.+?)\3|(<u>)(.+?)<\/u>|(\[)([^\]]+)\]\([^)]*\)/g
+  for(const m of r.body.matchAll(pat)){
+   let token=m[1]||m[3]||m[5]||m[7],mid=m[2]||m[4]||m[6]||m[8],a=lim.a+m.index,b=a+token.length,c=b+mid.length
+   if(token.includes('_')&&/\p{L}/u.test(r.body[m.index-1]||''))continue
+   hide(a,b);hide(c,a+m[0].length);all.push(Decoration.mark({class:{'**':'bold','__':'bold','_':'italic','*':'italic','~~':'strike','<u>':'underline','[':'link','`':'mono'}[token]}).range(b,c))
+  }
+  cuts.sort((a,b)=>a[0]-b[0])
+ });return {ranges:Decoration.set(all,true),atomic:Decoration.set(atoms,true)}
+}
+function bounds(t,l){return t.limits[l.number-1]||{a:l.from,b:l.to,cuts:[]}}
+function visiblePositions(t,l){const {a,b,cuts}=bounds(t,l);let pos=a,points=[a],k=0
+ while(pos<b){while(k<cuts.length&&cuts[k][1]<=pos)k++;if(cuts[k]?.[0]===pos){pos=cuts[k][1];if(!points.length||points.at(-1)===a)points[points.length-1]=pos;continue}
+ pos+=l.text.codePointAt(pos-l.from)>65535?2:1;points.push(pos)}return points}
+export function position(t){const st=t.view.state,pos=st.selection.main.head,l=st.doc.lineAt(pos),points=visiblePositions(t,l);let col=0;while(col+1<points.length&&points[col+1]<=pos)col++;return {col,l,points}}
+function goVertical(t,dir,extend){return v=>{
+ const st=v.state,cur=st.selection.main,{col,l}=position(t);let j=l.number+dir
+ const folded=foldedRanges(st);folded.between(0,st.doc.length,(from,to)=>{if(j>st.doc.lineAt(from).number&&j<=st.doc.lineAt(to).number)j=dir<0?st.doc.lineAt(from).number:st.doc.lineAt(to).number+1})
+ if(j<1||j>st.doc.lines)return false
+ const goal=t.goal??col,points=visiblePositions(t,st.doc.line(j)),head=points[Math.min(goal,points.length-1)]
+ v.dispatch({selection:{anchor:extend?cur.anchor:head,head},scrollIntoView:true,userEvent:'select.vertical'});t.goal=goal;return true}}
+function splice(v,from,to,insert,anchor=from+insert.length){v.dispatch({changes:{from,to,insert},selection:{anchor},scrollIntoView:true,userEvent:'input.edit'});return true}
+function boundary(t,dir){return v=>{
+ const {doc,selection}=v.state,sel=selection.main;if(!sel.empty||selection.ranges.length!==1||t.source)return false
+ const {l,points}=position(t),i=l.number-1,r=t.rows[i],p=sel.head
+ if(dir<0&&r?.prefix&&!r.body&&p>=l.from&&p<=l.to){return erase(t)}
+ if(dir<0?p>points[0]:p<points.at(-1))return false
+ const left=l.number+(dir<0?-1:0);if(left<1||left>=doc.lines)return true
+ const one=doc.line(left),two=doc.line(left+1),a=t.rows[left-1],b=t.rows[left]
+ if(!one.length)return splice(v,one.from,two.from,'',one.from+(bounds(t,two).a-two.from))
+ if(!two.length)return splice(v,one.to,two.from,'',bounds(t,one).b)
+ if(a?.done||b?.done){if(bounds(t,one).coded||bounds(t,two).coded)return true;const leftEnd=bounds(t,one).b;return splice(v,leftEnd,two.to,b.body+(a.done?' done -->':''),leftEnd)}
+ return splice(v,one.to,bounds(t,two).a,'')
+}}
+export function erase(t){const v=t.view,{doc,selection}=v.state,l=doc.lineAt(selection.main.head);if((t.source?l.text:t.rows[l.number-1]?.body||'').trim())return false
+ const from=l.number>1?l.from-1:0,to=l.number>1?l.to:Math.min(doc.length,l.to+1);v.focus();return splice(v,from,to,'')}
+function enter(t){return v=>{
+ const {doc,selection}=v.state,s=selection.main,l=doc.lineAt(s.head),r=t.rows[l.number-1],{points}=position(t)
+ if(t.source||!s.empty||!r||r.kind==='raw')return splice(v,s.from,s.to,'\n')
+ if(bounds(t,l).coded&&s.head===l.to)return splice(v,l.to,l.to,'\n');
+ if(s.head<=points[0])return splice(v,l.from,l.from,'\n',points[0]+1)
+ if(s.head>=points.at(-1)){
+  const at=['ul','ol'].includes(r.kind)?doc.line((t.children[l.number-1]??l.number-1)+1).to:l.to
+  let pre=['ul','ol','q'].includes(r.kind)?r.prefix:'';if(r.kind==='ol')pre=pre.replace(/\d+/,x=>String(+x+1));return splice(v,at,at,'\n'+pre)
+ }
+ if(r.done){const z=bounds(t,l);return splice(v,s.head,z.b,' done -->\n'+r.prefix+doc.sliceString(s.head,z.b),s.head+10+r.prefix.length)}
+ return splice(v,s.head,s.head,'\n'+(['ul','ol','q'].includes(r.kind)?r.prefix:''))
+}}
+export function createEditor(t,host,text,notify){
+ const mode=StateField.define({create:()=>false,update:(a,tr)=>tr.effects.find(e=>e.is(visual))?.value??a})
+ const decor=StateField.define({create:st=>decorate(t,st.doc,false),update:(x,tr)=>tr.docChanged||tr.effects.some(e=>e.is(visual))?decorate(t,tr.newDoc,tr.state.field(mode)):x,provide:f=>[EditorView.decorations.from(f,x=>x.ranges),EditorView.atomicRanges.of(v=>v.state.field(f).atomic)]})
+ t.showSource=()=>{t.source=!t.source;t.view.dispatch({effects:visual.of(t.source)});host.classList.toggle('source',t.source);t.view.focus()}
+ const tabKey=out=>v=>{const s=v.state.selection.main,l=v.state.doc.lineAt(s.head),r=t.rows[l.number-1];if(t.source||!s.empty||!r||!['ul','ol','h'].includes(r.kind))return false;t.op(out?'outdent':'indent',l.number-1);return true}
+ const keyList=[{key:'Enter',run:enter(t)},{key:'Backspace',run:boundary(t,-1)},{key:'Delete',run:boundary(t,1)},{key:'Tab',run:tabKey(false),shift:tabKey(true)}]
+ for(const dir of [-1,1])keyList.push({key:dir<0?'ArrowUp':'ArrowDown',run:goVertical(t,dir,false),shift:goVertical(t,dir,true)})
+ const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),history(),drawSelection(),highlightActiveLine(),EditorView.lineWrapping,search(),codeFolding(),foldService.of((st,start)=>{let n=st.doc.lineAt(start).number,end=t.children[n-1]+1;return end>n?{from:st.doc.line(n).to,to:st.doc.line(end).to}:null}),foldGutter({openText:'▾',closedText:'▸'}),keymap.of([...keyList,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
+}
+export function replaceModel(t,s,line){const v=t.view,doc=v.state.doc,old=doc.toString(),next=normal(s);let a=0,k=0;while(a<old.length&&a<next.length&&old[a]===next[a])a++;while(k<Math.min(old.length,next.length)-a&&old[old.length-k-1]===next[next.length-k-1])k++
+ const before=next.split('\n').slice(0,line).reduce((pos,x)=>pos+x.length+1,0);v.dispatch({changes:{from:a,to:old.length-k,insert:next.slice(a,next.length-k)},effects:setBreaks.of(delimiters(s)),selection:{anchor:Math.min(next.length,before+(next.split('\n')[line]?.length||0))},userEvent:'input.model'})}
+export function query(t,q){t.view.dispatch({effects:setSearchQuery.of(new SearchQuery({search:q,literal:true}))})}
+export function format(t,style,url){const v=t.view,s=v.state.selection.main;if(s.empty)return false;let str=v.state.sliceDoc(s.from,s.to),end=style==='['?`](${url})`:style==='<u>'?'</u>':style;let a=s.from,b=s.to;
+ if(v.state.sliceDoc(Math.max(0,a-style.length),a)===style&&v.state.sliceDoc(b,Math.min(v.state.doc.length,b+end.length))===end){a-=style.length;b+=end.length;style=end=''}
+ v.dispatch({changes:{from:a,to:b,insert:style+str+end},selection:{anchor:a+style.length,head:a+style.length+str.length},userEvent:'input.format'});v.focus();return true}
