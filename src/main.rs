@@ -1,8 +1,10 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem="windows")]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod model;
+mod settings;
 use std::{fs,io::Write,path::{Path,PathBuf},sync::Mutex};
 use rfd::FileDialog;
-use tauri::State;
+use tauri::{Manager,State};
+use settings::Vault;
 #[derive(Default)]struct Doc{path:Option<PathBuf>,base:String}
 type Db=Mutex<std::collections::HashMap<u32,Doc>>;
 #[tauri::command]
@@ -35,6 +37,24 @@ fn save(tab:u32,text:String,copy:bool,state:State<Db>)->Result<Option<String>,St
  if fresh&&p.exists(){return Err("Для копии укажите новое имя файла".into())}
  write_file(&p,&text,if fresh{None}else{Some(&d.base)})?;let name=p.display().to_string();*d=Doc{path:Some(p),base:text};Ok(Some(name))
 }
-fn main(){tauri::Builder::default().manage(Db::default()).invoke_handler(tauri::generate_handler![load,save,forget,model::edit,model::view]).run(tauri::generate_context!()).expect("Ошибка запуска Leafmark")}
+/// Чтение документа настроек из per-user каталога данных приложения.
+#[tauri::command]
+fn prefs_read(name:String,vault:State<Vault>)->Result<settings::ReadOut,String>{vault.read_doc(&name)}
+#[tauri::command]
+fn prefs_write(name:String,expected:Option<u64>,text:String,vault:State<Vault>)->Result<u64,String>{vault.write_doc(&name,expected,&text)}
+#[tauri::command]
+fn theme_list(vault:State<Vault>)->Result<Vec<(String,String)>,String>{vault.list_themes()}
+#[tauri::command]
+fn theme_read(id:String,vault:State<Vault>)->Result<settings::ReadOut,String>{vault.read_theme(&id)}
+#[tauri::command]
+fn theme_write(id:String,expected:Option<u64>,text:String,vault:State<Vault>)->Result<u64,String>{vault.write_theme(&id,expected,&text)}
+#[tauri::command]
+fn theme_delete(id:String,vault:State<Vault>)->Result<(),String>{vault.delete_theme(&id)}
+fn main(){
+ let app=tauri::Builder::default().setup(|app|{
+  let dir=app.path().app_data_dir().unwrap_or_else(|_|PathBuf::from("."));app.manage(Vault::new(dir));Ok(())
+ }).manage(Db::default()).invoke_handler(tauri::generate_handler![load,save,forget,model::edit,model::view,prefs_read,prefs_write,theme_list,theme_read,theme_write,theme_delete]).build(tauri::generate_context!()).expect("Ошибка запуска Leafmark");
+ app.run(|_,_|{});
+}
 #[cfg(test)]mod tests{use super::*;
 #[test]fn conflict(){let d=tempfile::tempdir().unwrap();let p=d.path().join("тест.md");write_file(&p,"а",None).unwrap();fs::write(&p,"б").unwrap();assert_eq!(write_file(&p,"в",Some("а")).unwrap_err(),"CONFLICT");assert_eq!(fs::read_to_string(&p).unwrap(),"б");write_file(&p,"в",Some("б")).unwrap();assert_eq!(fs::read_to_string(p).unwrap(),"в");}}
