@@ -7,7 +7,7 @@ import {
 } from './theme'
 import { normalizeHex } from './contrast'
 import {
-  LAYOUT_PRESETS, PAGE_PRESETS, presetLayout, validateLayout, parseNumber, fromMm, toMm, formatQuantity, mmToPx,
+  LAYOUT_PRESETS, PAGE_PRESETS, presetLayout, validateLayout, parseNumber, fromMm, toMm, formatQuantity, mmToPx, computePage,
   UNIT_LABELS, applyOverride, type LayoutConfig, type LayoutOverride, type Unit,
 } from './layout'
 import { commitAndPersist, storeTheme, removeTheme, savePersonal, exportWordList } from './settings-store'
@@ -146,16 +146,30 @@ export async function applyDraft(close: boolean): Promise<boolean> {
     return false
   }
   const nextLayout: LayoutConfig = { ...lv.value }
-  // 2. Черновик темы (если редактор открыт и есть изменения)
+  // 2. Черновик темы (если есть изменения)
   if (d.themeDraft && d.themeDirty) {
     const name = validateThemeName(d.themeDraft.name)
     if (!name) { showMsg('Имя темы должно быть от 1 до 64 видимых символов.', 'err'); return false }
     if (allThemes().some(t => t.id !== d.themeDraft!.id && t.name.toLowerCase() === name.toLowerCase())) { showMsg(`Тема с именем «${name}» уже существует.`, 'err'); return false }
-    const existing = M.store.themes.find((t: ThemeDef) => t.id === d.themeDraft!.id)
-    const builtinCollision = BUILT_IN_THEMES.some(t => t.id === d.themeDraft!.id)
-    if (builtinCollision) { showMsg('Изменение встроенного пресета сохраняется как пользовательская тема: задайте ей другое имя в редакторе цветов.', 'err'); return false }
-    const r: any = await storeTheme(M.backend, M.store, { ...d.themeDraft, name }, existing ? ((existing as any).revision ?? null) : null)
+    let target: ThemeDef = { ...d.themeDraft, name }
+    const builtinCollision = BUILT_IN_THEMES.some(t => t.id === target.id)
+    if (builtinCollision) {
+      // Копия встроенного пресета сохраняется как пользовательская тема с новым id.
+      let id = slugify(name), i = 2; while (allThemes().some(t => t.id === id)) id = slugify(name) + '-' + i++
+      target = { ...target, id, builtIn: false }
+      const kk = target.kind === 'dark' ? 'darkTheme' : 'lightTheme'
+      d.appearance = { ...d.appearance, [kk]: id }
+    }
+    const existing = M.store.themes.find((t: ThemeDef) => t.id === target.id)
+    const r: any = await storeTheme(M.backend, M.store, target, existing ? ((existing as any).revision ?? null) : null)
     if (!r.ok) { showMsg('Не удалось сохранить тему: ' + r.error, 'err'); return false }
+    if (builtinCollision) {
+      const kk = target.kind === 'dark' ? 'darkTheme' : 'lightTheme'
+      const app = { ...M.committed.appearance, [kk]: target.id }
+      const cr: any = await commitAndPersist(M.backend, M.store, { ...M.committed, appearance: app })
+      if (!cr.ok) { showMsg('Не удалось сохранить тему: ' + cr.error, 'err'); return false }
+      M.committed = M.store.settings
+    }
     d.themeDraft = null; d.themeDirty = false
   }
   // 3. Общие настройки: внешность + орфография (если менялись)
@@ -458,7 +472,7 @@ function renderThemeEditor() {
   const base = (td.extends && BUILT_IN_THEMES.find(t => t.id === td.extends)) || BUILT_IN_THEMES.find(t => t.kind === td.kind)!
 
   const pvHost = h('div'); right.append(pvHost)
-  const cHost = h('div'); right.append(cHost)
+  const cHost = h('div', 'lm-contrast-box'); right.append(cHost)
   const refreshSide = () => {
     const res = resolveTheme(td as ThemeDef)
     pvHost.replaceChildren(buildPreviewSample(res, 'editor'))

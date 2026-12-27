@@ -142,8 +142,8 @@ export function gotoIssue(t:any,dir:number){
   if(dir>=0)idx=list.findIndex((i:Issue)=>i.from>=(t.spellCursor??-1)) ;if(idx<0)idx=0
  }else{
   const head=t.view.state.selection.main.head
-  if(dir>0){idx=list.findIndex((i:Issue)=>i.from>head);if(idx<0){idx=0;toast('С начала документа')}}
-  else{for(let k=list.length-1;k>=0;k--)if(list[k].from<head){idx=k;break}if(idx<0){idx=list.length-1;toast('С конца документа')}}
+  if(dir>0){const inside=list.findIndex((i:Issue)=>head>=i.from&&head<i.to);if(inside>=0){idx=inside}else{idx=list.findIndex((i:Issue)=>i.from>=head);if(idx<0){idx=0;toast('С начала документа')}}}
+  else{for(let k=list.length-1;k>=0;k--)if(list[k].to<head){idx=k;break}if(idx<0){idx=list.length-1;toast('С конца документа')}}
  }
  const it=list[idx];if(!it)return false
  t.spellActive=it;t.spellCursor=dir>=0?it.from:-1
@@ -165,10 +165,11 @@ export function applySuggestion(t:any,issue:Issue,replacement:string):boolean{
  if(document.activeElement?.closest?.('.lm-menu')){/* меню закроется до вызова */ }
  const ok=replaceRange(t,issue.from,issue.to,replacement)
  if(!ok)return false
- t.spellActive=null;t.ignore.clearOne(issue.word)
- try{updateSpell(t.view,t.spellIssues.filter((i:Issue)=>i!==issue),null)}catch{/* ignore */}
- // Немедленный локальный пересчёт не нужен: штатный debounce и автосохранение через changed()
- t.view.focus();return true
+  t.spellActive=null;t.ignore.clearOne(issue.word)
+  try{updateSpell(t.view,t.spellIssues.filter((i:Issue)=>i!==issue),null)}catch{/* ignore */}
+  // Немедленный локальный пересчёт не нужен: штатный debounce и автосохранение через changed()
+  t.spellState='scanning';updateSpellStatus()
+  t.view.focus();return true
 }
 
 /* ===== Контекстное меню ===== */
@@ -303,9 +304,9 @@ export function paintReadSpell(t:any){
     const globalPos=acc+idx
     if(globalPos>=searchFrom){
      try{
-      const mid=n.splitText(idx);n.splitText(it.word.length)
+      const mid=n.splitText(idx);const wordNode=mid.splitText(it.word.length)
       const span=document.createElement('span');span.className='cm-spell-error';if(t.spellActive?.id===it.id)span.classList.add('cm-spell-active');span.title=it.word
-      mid.replaceWith(span);span.append(mid);t.spellReadMarks.push(span)
+      mid.replaceWith(span);span.append(mid);void wordNode;t.spellReadMarks.push(span)
       searchFrom=globalPos+it.word.length;found=true;break
      }catch{/* ignore */}
     }

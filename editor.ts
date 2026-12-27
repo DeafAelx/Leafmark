@@ -7,7 +7,7 @@ import {applyTheme,resolveTheme,BUILT_IN_THEMES,type ThemeDef,type ResolvedTheme
 import {nativeBackend,browserBackend,loadStore,saveSettings,emptyState,type StoreState,type Backend} from './settings-store'
 import {defaultSettings,presetLayout,defaultLayout,freshLayout,type AppSettings} from './layout'
 import {IgnoreSet} from './spell-dict'
-import {startSpell,spellHover,closeTip} from './ui-spell'
+import {startSpell,spellHover,closeTip,paintReadSpell} from './ui-spell'
 import {applyLayoutToTab,applyEditorThemeToTab,applyDocOverride,bindDocKey,recomputeLayouts,watchPanes} from './ui-layout'
 
 /* ===== Общее состояние (доступно UI-модулям через M) ===== */
@@ -108,7 +108,7 @@ export async function render(t:any,anchor:any=null){const id=++t.render;
  if(t.spellReadMarks)t.spellReadMarks.forEach((m:any)=>m.replaceWith(m.textContent));t.spellReadMarks=[]
  if(anchor){let el=nearest(t,anchor.line);if(el)root.scrollTop+=el.getBoundingClientRect().top-root.getBoundingClientRect().top-anchor.y}else root.scrollTop=0;
  if(!t.find.hidden)searchFor(t,0)
- paintReadSpell(t);applyLayoutToTab(t)
+ applyLayoutToTab(t);paintReadSpell(t)
  }catch(e){toast(String(e))}}
 export async function operate(t:any,op:string,i:number,value=''){const rev=t.revision,anchor=place(t);try{const [s,line]=await invoke('edit',{text:t.text,i,op,value});if(!M.tabs.includes(t)||rev!==t.revision)return;replaceModel(t,s,line);if(t.read){await render(t,anchor);if(t.allowed&&!(op==='toggle'))spellSchedule(t)}else if(M.cur===t)t.view.focus();spellSchedule(t)}catch(e){toast(String(e));if(t.read)render(t,anchor)}}
 export function hideFind(t:any){t.find.hidden=true;query(t,'');if(t.read){t.q.value='';searchFor(t,0);t.reader.focus()}else t.view.focus()}
@@ -171,6 +171,7 @@ try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if
 
 /* ===== Старт ===== */
 export const backend:Backend=native?nativeBackend():browserBackend()
+M.backend=backend
 const backend2=backend
 async function boot(){
  try{M.store=await loadStore(backend2)}catch(e){M.store=emptyState();M.store.warnings.push('Настройки не прочитаны: '+String(e));M.store.persistent=false}
@@ -182,6 +183,6 @@ async function boot(){
  startSpell()
  if(native)open('startup')
  watchPanes();setTimeout(watchPanes,0)
- ;(window as any).__lm={M,updateSpell,EditorView}
+ ;(window as any).__lm={M,updateSpell,EditorView,paintReadSpell}
 }
 boot()
