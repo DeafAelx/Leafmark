@@ -1,7 +1,7 @@
-import {EditorState,StateEffect,StateField,EditorSelection,Prec,Compartment} from '@codemirror/state'
-import {EditorView,Decoration,WidgetType,keymap,drawSelection,highlightActiveLine,lineNumbers} from '@codemirror/view'
+import {EditorState,StateEffect,StateField,EditorSelection,Prec,Compartment,RangeSetBuilder,type Extension} from '@codemirror/state'
+import {EditorView,Decoration,WidgetType,keymap,drawSelection,highlightActiveLine,lineNumbers,GutterMarker,gutter,lineNumberGutter} from '@codemirror/view'
 import {history,historyKeymap,defaultKeymap,indentWithTab,invertedEffects,undo,redo} from '@codemirror/commands'
-import {codeFolding,foldService,foldGutter,foldEffect,unfoldEffect,foldedRanges,unfoldAll} from '@codemirror/language'
+import {codeFolding,foldService,foldGutter,foldEffect,unfoldEffect,foldedRanges,unfoldAll,foldedRanges as _fr} from '@codemirror/language'
 import {search,SearchQuery,setSearchQuery,findNext,findPrevious} from '@codemirror/search'
 import {parse} from './offline.js'
 export {undo,redo,findNext,findPrevious,unfoldAll,EditorView}
@@ -28,7 +28,7 @@ function decorate(t,doc,source){
  const stack=[];for(let i=0;i<rows.length;i++){while(stack.length&&stack.at(-1)!==rows[i].parent)t.children[stack.pop()]=i-1;stack.push(i)}while(stack.length)t.children[stack.pop()]=rows.length-1
  rows.forEach((r,i)=>{
   const l=doc.line(i+1),start=l.from,level=depths[i]=r.parent==null?0:depths[r.parent]+1
-  const cuts=[],lim=t.limits[i]={a:start,b:l.to,cuts}
+  const cuts=[],lim=t.limits[i]={a:start,b:l.to,cuts,coded:false}
   if(source||r.kind==='raw'){if(!source)all.push(Decoration.line({class:'raw'}).range(start));return}
   const encoded=r.done&&r.raw.startsWith('<!-- leaf64:');const offset=r.done?r.raw.indexOf(r.prefix+r.body):0
   if(encoded||offset<0){
@@ -44,14 +44,15 @@ function decorate(t,doc,source){
   all.push(Decoration.line({class:[r.done?'done':'',r.level?'heading h'+r.level:'',r.kind==='q'?'quote':''].join(' ')}).range(start))
   const pat=/(`)([^`\n]+)`|(\*\*|~~|__|\*|_)(.+?)\3|(<u>)(.+?)<\/u>|(\[)([^\]]+)\]\([^)]*\)/g
   for(const m of r.body.matchAll(pat)){
-   let token=m[1]||m[3]||m[5]||m[7],mid=m[2]||m[4]||m[6]||m[8],a=lim.a+m.index,b=a+token.length,c=b+mid.length
+   let token=m[1]||m[3]||m[5]||m[7],mid=m[2]||m[4]||m[6]||m[8],cls=({'**':'bold','__':'bold','_':'italic','*':'italic','~~':'strike','<u>':'underline','[':'link','`':'mono'} as any)[token],a=lim.a+m.index,b=a+token.length,c=b+mid.length
    if(token.includes('_')&&/\p{L}/u.test(r.body[m.index-1]||''))continue
-   hide(a,b);hide(c,a+m[0].length);all.push(Decoration.mark({class:{'**':'bold','__':'bold','_':'italic','*':'italic','~~':'strike','<u>':'underline','[':'link','`':'mono'}[token]}).range(b,c))
+   hide(a,b);hide(c,a+m[0].length);all.push(Decoration.mark({class:'lm-'+cls}).range(b,c))
   }
+  // маркер строки (для темы: editor.marker)
   cuts.sort((a,b)=>a[0]-b[0])
  });return {ranges:Decoration.set(all,true),atomic:Decoration.set(atoms,true)}
 }
-function bounds(t,l){return t.limits[l.number-1]||{a:l.from,b:l.to,cuts:[]}}
+function bounds(t,l){return t.limits[l.number-1]||{a:l.from,b:l.to,cuts:[],coded:false}}
 function visiblePositions(t,l){const {a,b,cuts}=bounds(t,l);let pos=a,points=[a],k=0
  while(pos<b){while(k<cuts.length&&cuts[k][1]<=pos)k++;if(cuts[k]?.[0]===pos){pos=cuts[k][1];if(!points.length||points.at(-1)===a)points[points.length-1]=pos;continue}
  pos+=l.text.codePointAt(pos-l.from)>65535?2:1;points.push(pos)}return points}
@@ -89,6 +90,25 @@ function enter(t){return v=>{
  if(r.done){const z=bounds(t,l);return splice(v,s.head,z.b,' done -->\n'+r.prefix+doc.sliceString(s.head,z.b),s.head+10+r.prefix.length)}
  return splice(v,s.head,s.head,'\n'+(['ul','ol','q'].includes(r.kind)?r.prefix:''))
 }}
+
+/* ---------- Необязательные расширения 0.3.0 ----------
+ * Создаются один раз на вкладку; изменения темы и полей идут через Compartment,
+ * без пересоздания EditorState (§14 PERF-03, COLOR-14). */
+const themeComp=new Compartment(), spellComp=new Compartment(), layoutComp=new Compartment()
+export const setThemeExt=StateEffect.define<Extension>()
+export const setSpellExt=StateEffect.define<Extension>()
+export const setLayoutExt=StateEffect.define<Extension>()
+const spellMarks=StateField.define<{issues:{from:number;to:number;id:string}[],active:string|null}>({create:()=>({issues:[],active:null}),update(v,tr){for(const e of tr.effects)if(e.is(setSpellIssues))return e.value;return v},provide:f=>EditorView.decorations.from(f,v=>{
+ if(!v.issues.length)return Decoration.none
+ const b=new RangeSetBuilder<Decoration>();for(const i of v.issues.slice().sort((a,b)=>a.from-b.from)){if(i.from<0)continue;b.add(i.from,Math.max(i.from,i.to),Decoration.mark({class:'cm-spell-error'+(v.active===i.id?' cm-spell-active':'')}))}return b.finish()})})
+const setSpellIssues=StateEffect.define<{issues:{from:number;to:number;id:string}[],active:string|null}>()
+export function updateSpell(view:EditorView,issues:{from:number;to:number;id:string}[],active:string|null=null){view.dispatch({effects:setSpellIssues.of({issues,active})})}
+/** Применить расширения через Compartment (без пересоздания состояния). */
+export function reconfigure(view:EditorView,kind:'theme'|'spell'|'layout',ext:Extension){const c=kind==='theme'?themeComp:kind==='spell'?spellComp:layoutComp;view.dispatch({effects:(kind==='theme'?setThemeExt:kind==='spell'?setSpellExt:setLayoutExt).of(ext)})}
+/** Прокрутить к позиции, сохранив верх якоря (для смены раскладки/темы). */
+export function scrollAnchor(view:EditorView):{pos:number;offset:number}|null{const sc=view.scrollDOM;if(!sc.scrollTop)return null;const top=sc.getBoundingClientRect().top;const pos=view.posAtCoords({x:sc.getBoundingClientRect().left+30,y:top+4})??view.state.selection.main.head;const b=view.lineBlockAt(pos);return{pos,offset:b.top+view.documentPadding.top-sc.scrollTop}}
+export function restoreAnchor(view:EditorView,a:{pos:number;offset:number}|null){if(!a)return;view.dispatch({effects:EditorView.scrollIntoView(a.pos,{y:'start',yMargin:0})});void a}
+
 export function createEditor(t,host,text,notify){
  const mode=StateField.define({create:()=>false,update:(a,tr)=>tr.effects.find(e=>e.is(visual))?.value??a})
  const decor=StateField.define({create:st=>decorate(t,st.doc,false),update:(x,tr)=>tr.docChanged||tr.effects.some(e=>e.is(visual))?decorate(t,tr.newDoc,tr.state.field(mode)):x,provide:f=>[EditorView.decorations.from(f,x=>x.ranges),EditorView.atomicRanges.of(v=>v.state.field(f).atomic)]})
@@ -96,7 +116,8 @@ export function createEditor(t,host,text,notify){
  const tabKey=out=>v=>{const s=v.state.selection.main,l=v.state.doc.lineAt(s.head),r=t.rows[l.number-1];if(t.source||!s.empty||!r||!['ul','ol','h'].includes(r.kind))return false;t.op(out?'outdent':'indent',l.number-1);return true}
  const keyList=[{key:'Enter',run:enter(t)},{key:'Backspace',run:boundary(t,-1)},{key:'Delete',run:boundary(t,1)},{key:'Tab',run:tabKey(false),shift:tabKey(true)}]
  for(const dir of [-1,1])keyList.push({key:dir<0?'ArrowUp':'ArrowDown',run:goVertical(t,dir,false),shift:goVertical(t,dir,true)})
- const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),history(),drawSelection(),highlightActiveLine(),EditorView.lineWrapping,search(),codeFolding(),foldService.of((st,start)=>{let n=st.doc.lineAt(start).number,end=t.children[n-1]+1;return end>n?{from:st.doc.line(n).to,to:st.doc.line(end).to}:null}),foldGutter({openText:'▾',closedText:'▸'}),keymap.of([...keyList,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
+ // spellcheck="false" у contenteditable: при активном встроенном движке не должно быть двух конкурирующих подчёркиваний (§25.1).
+ const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),themeComp.of(t.themeExt||[]),spellComp.of(t.spellExt||[]),layoutComp.of(t.layoutExt||[]),spellMarks,EditorView.contentAttributes.of({spellcheck:'false'}),history(),drawSelection(),highlightActiveLine(),EditorView.lineWrapping,search(),codeFolding(),foldService.of((st,start)=>{let n=st.doc.lineAt(start).number,end=t.children[n-1]+1;return end>n?{from:st.doc.line(n).to,to:st.doc.line(end).to}:null}),foldGutter({openText:'▾',closedText:'▸'}),keymap.of([...keyList,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
 }
 export function replaceModel(t,s,line){const v=t.view,doc=v.state.doc,old=doc.toString(),next=normal(s);let a=0,k=0;while(a<old.length&&a<next.length&&old[a]===next[a])a++;while(k<Math.min(old.length,next.length)-a&&old[old.length-k-1]===next[next.length-k-1])k++
  const before=next.split('\n').slice(0,line).reduce((pos,x)=>pos+x.length+1,0);v.dispatch({changes:{from:a,to:old.length-k,insert:next.slice(a,next.length-k)},effects:setBreaks.of(delimiters(s)),selection:{anchor:Math.min(next.length,before+(next.split('\n')[line]?.length||0))},userEvent:'input.model'})}
@@ -104,3 +125,5 @@ export function query(t,q){t.view.dispatch({effects:setSearchQuery.of(new Search
 export function format(t,style,url){const v=t.view,s=v.state.selection.main;if(s.empty)return false;let str=v.state.sliceDoc(s.from,s.to),end=style==='['?`](${url})`:style==='<u>'?'</u>':style;let a=s.from,b=s.to;
  if(v.state.sliceDoc(Math.max(0,a-style.length),a)===style&&v.state.sliceDoc(b,Math.min(v.state.doc.length,b+end.length))===end){a-=style.length;b+=end.length;style=end=''}
  v.dispatch({changes:{from:a,to:b,insert:style+str+end},selection:{anchor:a+style.length,head:a+style.length+str.length},userEvent:'input.format'});v.focus();return true}
+/** Замена диапазона (подсказка орфографии): одна транзакция, курсор после слова, фокус. */
+export function replaceRange(t,from,to,insert){const v=t.view;if(from<0||to>v.state.doc.length||to<from)return false;v.dispatch({changes:{from,to,insert},selection:{anchor:from+insert.length},scrollIntoView:true,userEvent:'input.spell'});return true}
