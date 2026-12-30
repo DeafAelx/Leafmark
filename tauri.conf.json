@@ -1,6 +1,6 @@
 {
   "productName": "Leafmark",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "local.leafmark.editor",
   "build": {
     "frontendDist": "dist"
@@ -17,7 +17,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:",
+      "csp": "default-src 'self'; worker-src 'self' blob:; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:",
       "capabilities": [
         {
           "identifier": "editor",
