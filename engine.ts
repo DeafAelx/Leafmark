@@ -1,7 +1,7 @@
 import {EditorState,StateEffect,StateField,EditorSelection,Prec,Compartment,RangeSetBuilder,type Extension} from '@codemirror/state'
 import {EditorView,Decoration,WidgetType,keymap,drawSelection,highlightActiveLine,lineNumbers,GutterMarker,gutter,lineNumberGutter} from '@codemirror/view'
 import {history,historyKeymap,defaultKeymap,indentWithTab,invertedEffects,undo,redo} from '@codemirror/commands'
-import {codeFolding,foldService,foldGutter,foldEffect,unfoldEffect,foldedRanges,unfoldAll,foldedRanges as _fr} from '@codemirror/language'
+import {codeFolding,foldService,foldKeymap,foldEffect,unfoldEffect,foldedRanges,unfoldAll} from '@codemirror/language'
 import {search,SearchQuery,setSearchQuery,findNext,findPrevious} from '@codemirror/search'
 import {parse} from './offline.js'
 export {undo,redo,findNext,findPrevious,unfoldAll,EditorView}
@@ -23,12 +23,62 @@ class Lead extends WidgetType{
  if(this.mark==='check'){const b=document.createElement('input');b.type='checkbox';b.checked=this.checked;b.setAttribute('aria-label',this.label||'Задача');b.onchange=()=>this.tab.op('toggle',this.i);el.append(b);if(this.coded){el.append(document.createTextNode(this.label));el.title='Для редактирования снимите отметку'}}else if(this.mark){const m=document.createElement('span');m.className='bullet';m.textContent=this.mark;el.append(m)}return el}
 }
 
-function decorate(t,doc,source){
+function foldRange(t,doc,i) {
+ const end=t.children[i]
+ return end>i ? {from:doc.line(i+1).to,to:doc.line(end+1).to} : null
+}
+
+// Keep the control next to its heading, even in a centered or indented document.
+class FoldHandle extends WidgetType {
+ constructor(readonly range:{from:number,to:number},readonly indent:number,readonly closed:boolean){super()}
+ eq(other:FoldHandle){
+  return this.range.from===other.range.from && this.range.to===other.range.to &&
+   this.indent===other.indent && this.closed===other.closed
+ }
+ toDOM(view:EditorView){
+  const button=document.createElement('button')
+  button.type='button'
+  button.className='lm-fold'
+  button.style.transform='translateX('+this.indent+'px)'
+  button.setAttribute('aria-expanded',String(!this.closed))
+  button.title=this.closed?'Развернуть раздел':'Свернуть раздел'
+  button.setAttribute('aria-label',button.title)
+  button.onmousedown=e=>e.preventDefault()
+  button.onclick=()=>{
+   const range=this.range, head=view.state.selection.main.head
+   view.dispatch({
+    effects:(this.closed?unfoldEffect:foldEffect).of(range),
+    selection:!this.closed&&head>range.from&&head<=range.to?{anchor:range.from}:undefined
+   })
+   view.focus()
+  }
+  return button
+ }
+}
+
+function foldPlaceholder(view:EditorView,unfold:(event:Event)=>void){
+ const button=document.createElement('button')
+ button.type='button'
+ button.className='lm-fold-more'
+ button.title='Развернуть раздел'
+ button.setAttribute('aria-label',button.title)
+ button.onclick=e=>{unfold(e);view.focus()}
+ return button
+}
+
+function decorate(t,doc,source,folds){
  const rows=parse(doc.toString()),all=[],atoms=[],depths=[];t.rows=rows;t.limits=[];t.children=[]
  const stack=[];for(let i=0;i<rows.length;i++){while(stack.length&&stack.at(-1)!==rows[i].parent)t.children[stack.pop()]=i-1;stack.push(i)}while(stack.length)t.children[stack.pop()]=rows.length-1
  rows.forEach((r,i)=>{
   const l=doc.line(i+1),start=l.from,level=depths[i]=r.parent==null?0:depths[r.parent]+1
   const cuts=[],lim=t.limits[i]={a:start,b:l.to,cuts,coded:false}
+  const range=foldRange(t,doc,i)
+  if(range){
+   let closed=false
+   folds.between(range.from,range.from,(from,to)=>{if(from===range.from){closed=true;range.to=to}})
+   const widget=new FoldHandle(range,source?0:Math.min(level*19,230),closed)
+   all.push(Decoration.widget({widget,side:-1}).range(start))
+  }
   if(source||r.kind==='raw'){if(!source)all.push(Decoration.line({class:'raw'}).range(start));return}
   const encoded=r.done&&r.raw.startsWith('<!-- leaf64:');const offset=r.done?r.raw.indexOf(r.prefix+r.body):0
   if(encoded||offset<0){
@@ -111,14 +161,49 @@ export function restoreAnchor(view:EditorView,a:{pos:number;offset:number}|null)
 
 export function createEditor(t,host,text,notify){
  const mode=StateField.define({create:()=>false,update:(a,tr)=>tr.effects.find(e=>e.is(visual))?.value??a})
- const decor=StateField.define({create:st=>decorate(t,st.doc,false),update:(x,tr)=>tr.docChanged||tr.effects.some(e=>e.is(visual))?decorate(t,tr.newDoc,tr.state.field(mode)):x,provide:f=>[EditorView.decorations.from(f,x=>x.ranges),EditorView.atomicRanges.of(v=>v.state.field(f).atomic)]})
+ const decor=StateField.define({create:st=>decorate(t,st.doc,false,foldedRanges(st)),update:(x,tr)=>tr.docChanged||tr.effects.some(e=>e.is(visual)||e.is(foldEffect)||e.is(unfoldEffect))?decorate(t,tr.newDoc,tr.state.field(mode),foldedRanges(tr.state)):x,provide:f=>[EditorView.decorations.from(f,x=>x.ranges),EditorView.atomicRanges.of(v=>v.state.field(f).atomic)]})
  t.showSource=()=>{t.source=!t.source;t.view.dispatch({effects:visual.of(t.source)});host.classList.toggle('source',t.source);t.view.focus()}
  const tabKey=out=>v=>{const s=v.state.selection.main,l=v.state.doc.lineAt(s.head),r=t.rows[l.number-1];if(t.source||!s.empty||!r||!['ul','ol','h'].includes(r.kind))return false;t.op(out?'outdent':'indent',l.number-1);return true}
- const keyList=[{key:'Enter',run:enter(t)},{key:'Backspace',run:boundary(t,-1)},{key:'Delete',run:boundary(t,1)},{key:'Tab',run:tabKey(false),shift:tabKey(true)}]
+ const keyList=[{key:'Alt-ArrowUp',run:()=>moveBlock(t,-1)},{key:'Alt-ArrowDown',run:()=>moveBlock(t,1)},{key:'Enter',run:enter(t)},{key:'Backspace',run:boundary(t,-1)},{key:'Delete',run:boundary(t,1)},{key:'Tab',run:tabKey(false),shift:tabKey(true)}]
  for(const dir of [-1,1])keyList.push({key:dir<0?'ArrowUp':'ArrowDown',run:goVertical(t,dir,false),shift:goVertical(t,dir,true)})
  // spellcheck="false" у contenteditable: при активном встроенном движке не должно быть двух конкурирующих подчёркиваний (§25.1).
- const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),themeComp.of(t.themeExt||[]),spellComp.of(t.spellExt||[]),layoutComp.of(t.layoutExt||[]),spellMarks,EditorView.contentAttributes.of({spellcheck:'false'}),history(),drawSelection(),highlightActiveLine(),EditorView.lineWrapping,search(),codeFolding(),foldService.of((st,start)=>{let n=st.doc.lineAt(start).number,end=t.children[n-1]+1;return end>n?{from:st.doc.line(n).to,to:st.doc.line(end).to}:null}),foldGutter({openText:'▾',closedText:'▸'}),keymap.of([...keyList,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
+ const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),themeComp.of(t.themeExt||[]),spellComp.of(t.spellExt||[]),layoutComp.of(t.layoutExt||[]),spellMarks,EditorView.contentAttributes.of({spellcheck:'false'}),history(),drawSelection(),highlightActiveLine(),EditorView.lineWrapping,search(),codeFolding({placeholderDOM:foldPlaceholder}),foldService.of((st,start)=>foldRange(t,st.doc,st.doc.lineAt(start).number-1)),keymap.of([...keyList,...foldKeymap,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
 }
+/** Move a selection or a whole task/heading branch without re-encoding Markdown. */
+export function moveBlock(t,dir:number){
+ const v=t.view,st=v.state,{doc}=st,s=st.selection.main
+ if(t.read || st.selection.ranges.length!==1)return false
+ const first=doc.lineAt(s.from).number
+ let last=doc.lineAt(s.empty?s.to:s.to-1).number
+ const row=t.rows[first-1]
+ const branch=!t.source&&s.empty&&row&&['h','ul','ol'].includes(row.kind)
+ if(branch)last=t.children[first-1]+1
+ let prev=first-1,next=last+1
+ if(dir<0?prev<1:next>doc.lines)return true
+ if(branch){
+  if(dir<0){
+   while(prev>1&&t.rows[prev-1]?.parent!=null&&t.rows[prev-1].parent!==row.parent&&t.rows[prev-1].parent!==first-1){
+    if(prev-1===row.parent)break
+    prev=t.rows[prev-1].parent+1
+   }
+   if(t.rows[prev-1]?.parent!==row.parent)return true
+  }else{
+   if(!t.rows[next-1]||t.rows[next-1].parent!==row.parent)return true
+   next=t.children[next-1]+1
+  }
+ }
+ const block=doc.sliceString(doc.line(first).from,doc.line(last).to)
+ const from=doc.line(dir<0?prev:first).from,to=doc.line(dir<0?last:next).to
+ const other=dir<0?doc.sliceString(from,doc.line(first).from-1):doc.sliceString(doc.line(last).to+1,to)
+ const shift=dir*(other.length+1)
+ const clamp=(n:number)=>Math.min(doc.length,Math.max(0,n+shift))
+ v.dispatch({changes:{from,to,insert:dir<0?block+'\n'+other:other+'\n'+block},
+  effects:setBreaks.of(st.field(breaks)),selection:{anchor:clamp(s.anchor),head:clamp(s.head)},
+  scrollIntoView:true,userEvent:'move.line'})
+ v.focus()
+ return true
+}
+
 export function replaceModel(t,s,line){const v=t.view,doc=v.state.doc,old=doc.toString(),next=normal(s);let a=0,k=0;while(a<old.length&&a<next.length&&old[a]===next[a])a++;while(k<Math.min(old.length,next.length)-a&&old[old.length-k-1]===next[next.length-k-1])k++
  const before=next.split('\n').slice(0,line).reduce((pos,x)=>pos+x.length+1,0);v.dispatch({changes:{from:a,to:old.length-k,insert:next.slice(a,next.length-k)},effects:setBreaks.of(delimiters(s)),selection:{anchor:Math.min(next.length,before+(next.split('\n')[line]?.length||0))},userEvent:'input.model'})}
 export function query(t,q){t.view.dispatch({effects:setSearchQuery.of(new SearchQuery({search:q,literal:true}))})}

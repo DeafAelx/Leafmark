@@ -21,8 +21,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,[t
 #del{color:var(--lm-status-error)}
 #strip{background:var(--panel);border-bottom:1px solid var(--line);padding:5px 12px 0}
 #tabs{overflow:auto;scrollbar-width:thin}
-#toggleBars{display:grid;place-items:center;margin-left:auto;flex:none;color:var(--mut);padding:5px 8px}
-#toggleBars:hover,#toggleBars[aria-expanded=false]{color:var(--accent)}
+#commands{margin-left:auto}
+#commands,#toggleBars{display:grid;place-items:center;flex:none;color:var(--mut);padding:5px 8px}
+#commands:hover,#toggleBars:hover,#toggleBars[aria-expanded=false]{color:var(--accent)}
 #toggleBars[aria-expanded=true] .expand,#toggleBars[aria-expanded=false] .collapse{display:none}
 .tab{border-radius:8px 8px 0 0;border-bottom:2px solid transparent;color:var(--mut);flex:none}
 .tab.shown{background:var(--bg)}
@@ -61,7 +62,14 @@ aside button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}
 .cm-editor .cm-cursor,.cm-editor .cm-dropCursor{border-left-color:var(--lm-editor-caret)}
 .cm-editor .cm-searchMatch,mark{background:var(--lm-search-match);color:inherit}
 .cm-editor .cm-searchMatch-selected,mark.found{background:var(--lm-search-activeMatch);color:var(--lm-search-activeText)}
-.cm-editor .cm-foldGutter .cm-gutterElement{color:var(--lm-editor-marker)}
+.cm-editor .cm-line{padding-inline-start:max(4px,calc(23px - var(--lm-pad-l,0px)))}
+.cm-editor .lm-fold,.cm-editor .lm-fold-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;line-height:1;padding:0;color:var(--lm-editor-marker);background:transparent}
+.cm-editor .lm-fold{width:20px;height:20px;margin:0 2px 0 -22px;position:relative;z-index:1}
+.lm-fold::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);margin-top:-3px}
+.lm-fold[aria-expanded=false]::after{transform:rotate(-45deg);margin:0 2px 0 0}
+.cm-editor .lm-fold-more{width:1.55em;height:.85em;margin-inline:.3em;border-radius:1em;background:color-mix(in srgb,currentColor 10%,transparent)}
+.lm-fold-more::after{content:"";background:currentColor;border-radius:50%;width:.15em;height:.15em;box-shadow:-.31em 0 currentColor,.31em 0 currentColor}
+.cm-editor :is(.lm-fold,.lm-fold-more):hover{background:var(--hi);color:var(--accent)}
 .cm-editor .cm-content ::selection{background:var(--lm-selection-background);color:var(--lm-selection-text)}
 .source .cm-content,code,pre,.raw{font:.94em/var(--lh) Consolas,monospace}
 .cm-line.heading{color:var(--lm-editor-heading)}
@@ -221,3 +229,40 @@ dialog::backdrop{background:rgba(6,16,32,.5)}
 @media(max-width:720px){.stBody{flex-direction:column}.stNav{width:auto;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}.stNavFoot{margin-top:0;padding-top:0;width:100%}.stCols{grid-template-columns:minmax(0,1fr)}.stPreview{position:static}.stHint{margin-left:0}.stRow label{min-width:120px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 @media(forced-colors:active){button,select,input{border:1px solid ButtonText}.lm-guide,.lm-guide-origin,.lm-ruler-h,.lm-ruler-v{forced-color-adjust:auto}.cm-editor .cm-spell-error{text-decoration-color:Mark;forced-color-adjust:auto}}
+
+/* Рабочее пространство */
+#resumeTabs{max-width:28vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent)}
+#pos,#count{padding:4px 6px}
+#count:empty{display:none}
+section{position:relative}
+aside.lm-flyout{position:absolute;inset:0 auto 0 0;z-index:15;box-shadow:4px 0 20px #0002}
+.lm-focus :is(#mainBar,#strip,nav,aside,#statusBar,.panelTitle,.lm-ruler-h,.lm-ruler-v,.lm-guides,.lm-narrow-note){display:none!important}
+#focusExit{display:none}
+.lm-focus #focusExit{display:block;position:fixed;top:6px;right:18px;z-index:16;background:var(--panel);color:var(--accent);opacity:0;font-size:19px;padding:3px 11px}
+.lm-focus #focusExit:is(:hover,:focus-visible){opacity:1}
+#actions{padding:0;width:500px;max-width:94vw;max-height:85vh;overflow:hidden;border:1px solid var(--line);box-shadow:0 12px 50px #0002}
+#actions[open]{display:flex;flex-direction:column}
+#actionTitle{margin:0;font-size:16px}
+#actions .stHead{padding:10px 16px}
+#actionBody{overflow:auto;padding:14px}
+.lm-command-search,.lm-versions{color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;width:100%;padding:10px 12px;margin:2px 0 10px}
+.lm-command-search{position:sticky;top:0;z-index:1}
+.lm-command-search + .lm-list button{scroll-margin-top:46px}
+.lm-list button{display:flex;width:100%;align-items:center;text-align:left;gap:12px;padding:9px 11px;overflow-wrap:anywhere}
+.lm-hint{margin-left:auto;color:var(--mut);font:12px 'Segoe UI',sans-serif;white-space:nowrap}
+.lm-command-search:focus-visible{outline-offset:0}
+.lm-info{font-size:13px;line-height:1.45;color:var(--mut);margin:7px 4px}
+.lm-task{display:flex;align-items:center}
+.lm-option{display:flex;gap:10px;align-items:baseline;margin:8px 0 16px;cursor:pointer}
+.lm-option p{margin:4px 0 0}
+.lm-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
+.lm-metrics div{padding:14px 5px;text-align:center;border-radius:8px;background:var(--panel)}
+.lm-metrics strong{font-size:20px;display:block;margin-bottom:6px;color:var(--accent)}
+.lm-history{white-space:pre-wrap;overflow:auto;max-height:38vh;padding:14px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+button.lm-primary{background:var(--btn);color:var(--lm-accent-text)}
+.lm-palette{display:flex;align-items:center;gap:7px;position:sticky;top:0;background:var(--bg);z-index:2;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;color:var(--mut)}
+.lm-palette button:first-child{color:var(--accent);font-size:20px;line-height:1;padding:3px}
+.lm-swatch-button{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);padding:0}
+.lm-swatch-button:hover{outline:2px solid var(--accent);outline-offset:1px}
+.lm-token-row.lm-selected{box-shadow:inset 3px 0 var(--accent)}
+.lm-token-row{scroll-margin-top:44px}

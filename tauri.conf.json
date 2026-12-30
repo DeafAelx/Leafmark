@@ -1,6 +1,6 @@
 {
   "productName": "Leafmark",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "identifier": "local.leafmark.editor",
   "build": {
     "frontendDist": "dist"
@@ -27,6 +27,7 @@
           "permissions": [
             "core:default",
             "core:window:allow-destroy",
+            "core:window:allow-set-fullscreen",
             "core:window:allow-set-theme", "core:window:allow-set-title"
           ]
         }

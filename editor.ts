@@ -1,3 +1,5 @@
+import { initWorkspace, workspaceKeys } from './workspace'
+import { bindFile, checkpoint, trackEdit, startSession, scheduleSession, flushSession } from './recovery'
 import {invoke as nativeInvoke} from '@tauri-apps/api/core'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import DOMPurify from 'dompurify'
@@ -16,7 +18,7 @@ export const invoke:any=native?nativeInvoke:browserInvoke
 export const $:any=(s:string)=>document.querySelector(s)
 export interface Draft{appearance:AppSettings['appearance'];layout:any;layoutScope:'global'|'doc';spell:AppSettings['spellcheck'];spellScope:'global'|'doc';themeDraft:ThemeDef|null;themeDirty:boolean;layoutDirty:boolean}
 export const M:any={tabs:[] as any[],panes:[] as any[],cur:null as any,uid:0,zoom:100,opening:false,side:true,store:emptyState() as StoreState,committed:defaultSettings() as AppSettings,draft:null as Draft|null,activeSection:'appearance',draftTabKey:null as string|null,draftTabRef:null as any,lastPersistError:null as string|null,spell:null as any,dialog:null as any,work:null as any,make:null as any}
-export const make=(tag:string,parent:any,cls='',s='')=>{let el=document.createElement(tag);el.className=cls;el.textContent=s;parent.append(el);return el}
+export const make=<K extends keyof HTMLElementTagNameMap>(tag:K,parent:any,cls='',s='')=>{let el=document.createElement(tag);el.className=cls;el.textContent=s;parent.append(el);return el}
 M.make=make;M.work=$('#workspace');M.dialog=$('#conflict');M.native=native;M.backend=null as any;M.newIgnore=()=>new IgnoreSet();M.__defaults=()=>defaultSettings();M.baseLayout=()=>presetLayout(M.committed.layout.defaultProfile)||defaultLayout();M.__effectiveBaseLayout=()=>M.committed.layout.config||M.baseLayout();M.__freshLayout=()=>freshLayout();M.themeEditor=null
 export let saveTimer:any=null
 export function toast(msg:string){let el=$('#toast');el.textContent=msg;el.hidden=false;clearTimeout(saveTimer);saveTimer=setTimeout(()=>el.hidden=true,3600)}
@@ -50,7 +52,7 @@ export function outline(){const t=M.cur;if(!t)return;const toc=$('#toc');toc.rep
  if(!toc.childElementCount)make('div',toc,'empty','Заголовки документа появятся здесь');$('#count').textContent=tasks?`${done} из ${tasks} задач`:''}
 export function goto(t:any,i:number){if(t.read){const anchor=nearest(t,i);if(anchor)t.reader.scrollTop+=anchor.getBoundingClientRect().top-t.reader.getBoundingClientRect().top-8}
  else{unfoldAll(t.view);let pos=t.view.state.doc.line(i+1).from;t.view.dispatch({selection:{anchor:pos},effects:EditorView.scrollIntoView(pos,{y:'start',yMargin:12})});t.view.focus()}}
-export function focusTab(t:any){if(M.cur===t)return;M.cur=t;for(const x of M.tabs)sync(x);tools();t.tab.scrollIntoView({inline:'nearest',block:'nearest'});optionsChanged()}
+export function focusTab(t:any){if(M.cur===t)return;M.cur=t;scheduleSession();for(const x of M.tabs)sync(x);tools();t.tab.scrollIntoView({inline:'nearest',block:'nearest'});optionsChanged()}
 export function layout(t:any){
  for(const x of M.tabs){x.pane.hidden=!M.panes.includes(x);x.pane.style.order=String(M.panes.indexOf(x))}
  M.work.classList.toggle('dual',M.panes.length===2);focusTab(t);for(const x of M.tabs)sync(x);tools();for(const p of M.panes){p.view.requestMeasure();applyLayoutToTab(p)}if(!t.read)t.view.focus();else t.reader.focus({preventScroll:true});recomputeLayouts()}
@@ -61,7 +63,7 @@ export function split(other:any=null){
  if(M.panes.length===1){M.side=false;M.panes=[M.cur,right]}else M.panes[1-M.panes.indexOf(M.cur)]=right;layout(right);tools()
 }
 export function schedule(t:any){clearTimeout(t.timer);if(t.path&&dirty(t)&&!t.conflict&&!t.saving&&!t.error)t.timer=setTimeout(()=>save(t),M.committed.editor.autosaveDelayMs||1000)}
-export function changed(t:any,doc:boolean){if(!t.view)return;if(doc){t.text=fileText(t);t.error=null;t.revision++;sync(t);schedule(t);if(M.cur===t)outline();spellSchedule(t)}
+export function changed(t:any,doc:boolean){if(!t.view)return;scheduleSession();if(doc){trackEdit(t);t.text=fileText(t);t.error=null;t.revision++;sync(t);schedule(t);if(M.cur===t)outline();spellSchedule(t)}
  if(M.cur===t)stats()}
 export function create(path='',text='',id=++M.uid){
  const t:any={id,path,text,base:text,bom:text.startsWith('\uFEFF')?'\uFEFF':'',read:false,source:false,allowed:true,revision:0,render:0};M.tabs.push(t)
@@ -75,7 +77,7 @@ export function create(path='',text='',id=++M.uid){
  t.op=(op:string,i:number,value='')=>operate(t,op,i,value);t.docKey=null;spellInitTab(t);t.host.addEventListener('mousemove',spellHover);t.host.addEventListener('mouseleave',closeTip);t.reader.addEventListener('mouseleave',closeTip)
  t.view=createEditor(t,t.host,text,changed);sync(t);return t
 }
-export function dispose(t:any){clearTimeout(t.timer);spellDisposeTab(t);M.tabs.splice(M.tabs.indexOf(t),1);try{t.view.destroy()}catch{/**/};t.pane.remove();t.tab.remove();invoke('forget',{tab:t.id}).catch(console.error)}
+export function dispose(t:any){clearTimeout(t.timer);clearTimeout(t.snapshotTimer);spellDisposeTab(t);scheduleSession();M.tabs.splice(M.tabs.indexOf(t),1);try{t.view.destroy()}catch{/**/};t.pane.remove();t.tab.remove();invoke('forget',{tab:t.id}).catch(console.error)}
 export async function close(t:any){if(!t||t.saving||M.opening)return;if(dirty(t)&&!confirm(`Закрыть «${title(t)}» без сохранения?`))return;const i=M.tabs.indexOf(t);M.panes=M.panes.filter((p:any)=>p!==t);const wasCur=M.cur===t;dispose(t);if(!M.tabs.length)create();if(!M.panes.length)M.panes=[M.tabs[Math.min(i,M.tabs.length-1)]];if(wasCur)M.cur=null;layout(M.cur||M.panes[0]);tools()}
 export async function open(mode='open'){
  if(M.opening)return;const prior=M.cur,reload=mode==='reload',id=reload?prior.id:++M.uid;let kept=reload;
@@ -84,12 +86,12 @@ export async function open(mode='open'){
  try{const result:any=await invoke('load',{tab:id,mode});if(!result)return;const [path,s,other]=result;
  if(!reload){const existing=M.tabs.find((t:any)=>t.id===other||(native&&t.path&&t.path.toLowerCase()===path.toLowerCase()));if(existing){show(existing);return}}
  if(reload){prior.view.destroy();prior.host.replaceChildren();Object.assign(prior,{text:s,base:s,bom:s.startsWith('\uFEFF')?'\uFEFF':'',conflict:false,error:null,read:false,source:false});prior.revision++;prior.render++;prior.host.hidden=false;prior.reader.hidden=true;prior.host.classList.remove('source');spellResetTab(prior);prior.docKey=null;prior.view=createEditor(prior,prior.host,s,changed);applyDocOverride(prior);layout(prior);spellSchedule(prior);return}
- const t=create(path,s,id);kept=true;applyDocOverride(t);const reuse=prior&&!prior.path&&!prior.text&&!prior.saving&&prior.revision===0;const idx=M.panes.indexOf(prior);if(reuse&&idx>=0){M.panes[idx]=t;dispose(prior)}show(t);spellSchedule(t)
+ const t=create(path,s,id);bindFile(t);kept=true;applyDocOverride(t);const reuse=prior&&!prior.path&&!prior.text&&!prior.saving&&prior.revision===0;const idx=M.panes.indexOf(prior);if(reuse&&idx>=0){M.panes[idx]=t;dispose(prior)}show(t);spellSchedule(t)
  }catch(e){alert('Не удалось открыть файл: '+String(e))}finally{M.opening=false;if(reload)prior.pane.inert=false;if(!kept)invoke('forget',{tab:id}).catch(console.error)}
 }
 export async function save(t:any,copy=false){if(t.saving)return;if(t.conflict&&!copy){show(t);if(!M.dialog.open)M.dialog.showModal();return}if(!copy&&t.path&&!dirty(t))return;
- clearTimeout(t.timer);const snap=t.text;t.saving=true;t.error=null;sync(t);
- try{let name=await invoke('save',{tab:t.id,text:snap,copy});if(name){t.path=name;t.base=snap;t.conflict=false;if(!copy)bindDocKey(t);applyDocOverride(t)}}
+ clearTimeout(t.timer);const snap=t.text;if(t.path&&!copy&&t.base!==snap)checkpoint(t,t.base);t.saving=true;t.error=null;sync(t);
+ try{let name=await invoke('save',{tab:t.id,text:snap,copy});if(name){const newFile=t.path!==name||copy;t.path=name;if(newFile)bindFile(t);t.base=snap;t.conflict=false;if(!copy)bindDocKey(t);applyDocOverride(t)}}
  catch(e){if(String(e)==='CONFLICT'){t.conflict=true;if(t===M.cur&&!M.dialog.open)M.dialog.showModal()}else{t.error=String(e);toast(title(t)+': '+t.error)}}finally{t.saving=false;sync(t);schedule(t)}
 }
 export function nearest(t:any,line:number){let target:any=null,dist=Infinity;for(const el of t.reader.querySelectorAll('[data-line]')){let d=Math.abs(+el.dataset.line-line);if(d<dist){dist=d;target=el;if(!d)break}}return target}
@@ -170,6 +172,7 @@ window.addEventListener('wheel',(e:any)=>{if(e.ctrlKey&&e.deltaY&&!M.dialog.open
 window.addEventListener('keydown',(e:any)=>{
  const cur=M.cur,st=$('#settings')
  if(st.open){if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();cancelSettings()}else if(e.code==='KeyS'&&(e.ctrlKey||e.metaKey)&&!e.altKey){e.preventDefault();applyDraft(false)}return}
+ if(!M.dialog.open && cur && workspaceKeys(e))return
  if(!M.dialog.open){if(e.key==='Escape'&&cur&&!cur.find.hidden){e.preventDefault();hideFind(cur);return}
   if(e.key==='F8'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){e.preventDefault();if(!e.repeat)toggleBars();return}
   if(e.key==='F7'&&!e.ctrlKey&&!e.altKey&&!e.metaKey){if(spellActiveFor(cur)){e.preventDefault();gotoIssue(cur,e.shiftKey?-1:1);return}}
@@ -185,7 +188,7 @@ window.addEventListener('keydown',(e:any)=>{
  if(!cur.read&&['KeyB','KeyI','KeyU'].includes(k)){e.preventDefault();style(({KeyB:'**',KeyI:'*',KeyU:'<u>'} as any)[k])}
 },true)
 export function hasDirty(){return M.tabs.some((t:any)=>dirty(t)||t.saving)}
-if(native)getCurrentWindow().onCloseRequested((e:any)=>{e.preventDefault();if(M.tabs.some((t:any)=>t.saving))return toast('Дождитесь сохранения');if(!hasDirty()||confirm('Выйти и отменить несохранённые правки во вкладках?'))getCurrentWindow().destroy()});else window.onbeforeunload=(e:any)=>{if(hasDirty()){e.preventDefault();e.returnValue=true}};
+if(native)getCurrentWindow().onCloseRequested(async(e:any)=>{e.preventDefault();if(M.tabs.some((t:any)=>t.saving))return toast('Дождитесь сохранения');if(!hasDirty()||confirm('Выйти и отменить несохранённые правки во вкладках?')){await flushSession();getCurrentWindow().destroy()}});else window.onbeforeunload=(e:any)=>{if(hasDirty()){e.preventDefault();e.returnValue=true}};
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(!M.draft&&M.committed.appearance.mode==='system')currentThemeVars(activeTheme())})}catch{/* ignore */}
 
 /* ===== Старт ===== */
@@ -200,7 +203,11 @@ async function boot(){
  for(const w of M.store.warnings)toast(w)
  show(create())
  startSpell()
- if(native)open('startup')
+ initWorkspace()
+ if(native)await open('startup')
+ await startSession()
+ window.addEventListener('pagehide',flushSession)
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)flushSession()})
  watchPanes();setTimeout(watchPanes,0)
  ;(window as any).__lm={M,updateSpell,EditorView,paintReadSpell}
 }

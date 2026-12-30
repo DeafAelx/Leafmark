@@ -449,6 +449,17 @@ function applyContrastFix(token: string, suggested: string) {
 /* --- Редактор цветов пользовательской темы --- */
 const PREVIEW_PAIRS: Record<string, string> = { 'preview.background': 'editor.background', 'preview.text': 'editor.text', 'preview.link': 'editor.link', 'preview.code': 'editor.codeText', 'preview.quote': 'editor.quote', 'preview.tableBorder': 'editor.indentGuide', 'preview.heading': 'editor.heading', 'preview.taskDone': 'editor.taskDone' }
 
+// Palette metadata stays local and is never added to exported themes.
+function readColors(key:string):string[] {
+  try {
+    const values = JSON.parse(localStorage.getItem('leafmark.colors.'+key) || '[]')
+    return values.map(normalizeHex).filter(Boolean).slice(0,8)
+  } catch { return [] }
+}
+function writeColors(key:string,values:string[]) {
+  try { localStorage.setItem('leafmark.colors.'+key,JSON.stringify(values)) } catch { /* session only */ }
+}
+
 function renderThemeEditor() {
   const host = el('sec-appearance'); host.replaceChildren()
   const d = M.draft; const td = d?.themeDraft as any; if (!d || !td) { M.themeEditor = null; renderAppearance(); return }
@@ -486,6 +497,40 @@ function renderThemeEditor() {
     }
   }
 
+  const palette = h('div','lm-palette')
+  // Keep the text field focused until the click has applied the chosen color.
+  palette.onmousedown = e => { if ((e.target as Element).closest('button')) e.preventDefault() }
+  left.append(palette)
+  let recent = readColors('recent'), pinned = readColors('pinned')
+  let selected: HTMLInputElement, selectedKey: string
+  const renderPalette = () => {
+    palette.replaceChildren()
+    const hex = normalizeHex(selected.value)
+    const value = hex?.length===9 && !ALPHA_TOKENS.has(selectedKey) ? null : hex
+    const pinnedNow = value && pinned.includes(value)
+    const star = button(pinnedNow ? '★' : '☆', () => {
+      if (!value) return
+      pinned = pinnedNow ? pinned.filter(c => c !== value) : [value,...pinned].slice(0,8)
+      writeColors('pinned',pinned)
+      renderPalette()
+    }, pinnedNow ? 'Убрать из избранного' : 'Закрепить выбранный цвет')
+    star.setAttribute('aria-label',star.title)
+    star.disabled = !value
+    palette.append(star)
+    const chips = [...new Set([...pinned,...recent])].slice(0,8)
+    if (!chips.length) palette.append(h('span','','Недавние и избранные цвета'))
+    for (const color of chips) {
+      const chip = button('', () => {
+        selected.value = color
+        selected.dispatchEvent(new Event('input'))
+        selected.dispatchEvent(new Event('change'))
+      }, (pinned.includes(color) ? 'Избранное · ' : '') + color + ' → ' + TOKEN_LABELS[selectedKey], 'lm-swatch-button')
+      chip.style.backgroundColor = color
+      chip.setAttribute('aria-label',chip.title)
+      chip.disabled = color.length===9 && !ALPHA_TOKENS.has(selectedKey)
+      palette.append(chip)
+    }
+  }
   for (const g of TOKEN_GROUPS) {
     left.append(h('h4', '', g.title))
     for (const tk of g.tokens) {
@@ -502,15 +547,38 @@ function renderThemeEditor() {
         td.tokens = { ...td.tokens, [tk]: n }; d.themeDirty = true
         r.classList.add('overridden'); r.title = 'Изменён относительно пресета'; reset.disabled = false
         applyDraftVisual(); refreshSide()
+        if (selected === txt) renderPalette()
       }
       pick.oninput = () => { const n = normalizeHex(pick.value); if (n) { txt.value = n; txt.style.borderColor = ''; setVal(n) } }
       txt.oninput = () => {
         const n = normalizeHex(txt.value)
-        if (!n || (n.length === 9 && !ALPHA_TOKENS.has(tk))) { txt.style.borderColor = 'var(--lm-status-error)'; txt.title = 'Формат: #RRGGBB' + (ALPHA_TOKENS.has(tk) ? ' или #RRGGBBAA' : ''); return }
+        if (!n || (n.length === 9 && !ALPHA_TOKENS.has(tk))) { txt.style.borderColor = 'var(--lm-status-error)'; txt.title = 'Формат: #RRGGBB' + (ALPHA_TOKENS.has(tk) ? ' или #RRGGBBAA' : ''); renderPalette(); return }
         txt.style.borderColor = ''; txt.title = ''; pick.value = n.slice(0, 7); setVal(n)
       }
-      txt.onblur = () => { if (!normalizeHex(txt.value)) { txt.value = isOv ? td.tokens[tk] : base.tokens[tk]; txt.style.borderColor = '' } }
+      txt.onblur = () => {
+        const color = normalizeHex(txt.value)
+        if (!color || (color.length===9 && !ALPHA_TOKENS.has(tk))) {
+          txt.value = td.tokens[tk] ?? base.tokens[tk]
+          txt.style.borderColor = ''; txt.title = ''
+          renderPalette()
+        }
+      }
+      const selectColor = () => {
+        selected?.closest('.lm-token-row')?.classList.remove('lm-selected')
+        selected = txt; selectedKey = tk
+        r.classList.add('lm-selected')
+        renderPalette()
+      }
+      pick.onfocus = txt.onfocus = selectColor
+      pick.onchange = txt.onchange = () => {
+        const color = normalizeHex(txt.value)
+        if (!color || (color.length===9 && !ALPHA_TOKENS.has(tk))) return
+        recent = [color,...recent.filter(c => c!==color)].slice(0,8)
+        writeColors('recent',recent)
+        selectColor()
+      }
       r.append(label, pick, txt, reset); left.append(r)
+      if (!selected) selectColor()
     }
   }
   refreshSide()
