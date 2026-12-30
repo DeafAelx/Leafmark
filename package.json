@@ -24,5 +24,5 @@
     "esbuild": "^0.28.2"
   },
   "name": "leafmark",
-  "version": "0.3.0"
+  "version": "0.3.1"
 }

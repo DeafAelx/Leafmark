@@ -100,7 +100,7 @@ export const setSpellExt=StateEffect.define<Extension>()
 export const setLayoutExt=StateEffect.define<Extension>()
 const spellMarks=StateField.define<{issues:{from:number;to:number;id:string}[],active:string|null}>({create:()=>({issues:[],active:null}),update(v,tr){for(const e of tr.effects)if(e.is(setSpellIssues))return e.value;return v},provide:f=>EditorView.decorations.from(f,v=>{
  if(!v.issues.length)return Decoration.none
- const b=new RangeSetBuilder<Decoration>();for(const i of v.issues.slice().sort((a,b)=>a.from-b.from)){if(i.from<0)continue;b.add(i.from,Math.max(i.from,i.to),Decoration.mark({class:'cm-spell-error'+(v.active===i.id?' cm-spell-active':'')}))}return b.finish()})})
+ const b=new RangeSetBuilder<Decoration>();for(const i of v.issues.slice().sort((a,b)=>a.from-b.from)){if(i.from<0)continue;b.add(i.from,Math.max(i.from,i.to),Decoration.mark({attributes:{'data-spell-id':i.id},class:'cm-spell-error'+(v.active===i.id?' cm-spell-active':'')}))}return b.finish()})})
 const setSpellIssues=StateEffect.define<{issues:{from:number;to:number;id:string}[],active:string|null}>()
 export function updateSpell(view:EditorView,issues:{from:number;to:number;id:string}[],active:string|null=null){view.dispatch({effects:setSpellIssues.of({issues,active})})}
 /** Применить расширения через Compartment (без пересоздания состояния). */

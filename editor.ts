@@ -7,7 +7,7 @@ import {applyTheme,resolveTheme,BUILT_IN_THEMES,type ThemeDef,type ResolvedTheme
 import {nativeBackend,browserBackend,loadStore,saveSettings,emptyState,type StoreState,type Backend} from './settings-store'
 import {defaultSettings,presetLayout,defaultLayout,freshLayout,type AppSettings} from './layout'
 import {IgnoreSet} from './spell-dict'
-import {startSpell,spellHover,closeTip,paintReadSpell,refreshSpellAll} from './ui-spell'
+import {startSpell,spellHover,closeTip,spellContextMenu,refreshSpellAll} from './ui-spell'
 import {applyLayoutToTab,applyEditorThemeToTab,applyDocOverride,bindDocKey,recomputeLayouts,watchPanes} from './ui-layout'
 
 /* ===== Общее состояние (доступно UI-модулям через M) ===== */
@@ -70,6 +70,7 @@ export function create(path='',text='',id=++M.uid){
  t.pane.onpointerdown=()=>focusTab(t);t.pane.onfocusin=()=>focusTab(t);
  t.find=make('div',t.pane,'findBar');t.find.hidden=true;t.q=make('input',t.find);t.q.placeholder='Найти в документе';t.q.setAttribute('aria-label','Найти в документе');t.results=make('span',t.find);make('button',t.find,'','↑').onclick=()=>searchFor(t,-1);make('button',t.find,'','↓').onclick=()=>searchFor(t,1);make('button',t.find,'','×').onclick=()=>hideFind(t);t.q.oninput=()=>searchFor(t,0);t.q.onkeydown=(e:any)=>{if(e.key==='Enter')searchFor(t,e.shiftKey?-1:1);if(e.key==='Escape')hideFind(t)}
  t.host=make('div',t.pane,'holder');t.reader=make('div',t.pane,'reader');t.reader.tabIndex=0;t.reader.hidden=true;t.reader.onclick=(e:any)=>{const a=e.target.closest('a');if(a){e.preventDefault();if(/^https?:/i.test(a.protocol))window.open(a.href,'_blank','noopener')}};
+ t.pane.addEventListener('contextmenu',(e:MouseEvent)=>spellContextMenu(t,e),true)
  t.guides=make('div',t.pane,'lm-guides');t.guides.hidden=true;t.rulerH=make('div',t.pane,'lm-ruler-h');t.rulerH.hidden=true;t.rulerV=make('div',t.pane,'lm-ruler-v');t.rulerV.hidden=true;t.narrowNote=make('div',t.pane,'lm-narrow-note');t.narrowNote.hidden=true
  t.op=(op:string,i:number,value='')=>operate(t,op,i,value);t.docKey=null;spellInitTab(t);t.host.addEventListener('mousemove',spellHover);t.host.addEventListener('mouseleave',closeTip);t.reader.addEventListener('mouseleave',closeTip)
  t.view=createEditor(t,t.host,text,changed);sync(t);return t
@@ -139,6 +140,23 @@ export function optionsChanged(){recomputeLayouts()}
 export function afterCommit(){currentThemeVars(activeTheme());for(const t of M.tabs){applyDocOverride(t)}recomputeLayouts();refreshSpellStatus()}
 
 /* ===== Обработчики UI ===== */
+const barsButton = $('#toggleBars')
+function toggleBars() {
+ const hidden = !$('#mainBar').hidden
+ $('#mainBar').hidden = $('#statusBar').hidden = hidden
+ const label = hidden ? 'Показать панели' : 'Скрыть панели'
+ barsButton.title = label + ' (F8)'
+ barsButton.setAttribute('aria-label', label)
+ barsButton.setAttribute('aria-expanded', String(!hidden))
+ for (const t of M.panes) t.view.requestMeasure()
+ recomputeLayouts()
+ if (M.cur && (document.activeElement === barsButton || document.activeElement?.closest('header, footer'))) {
+  if (M.cur.read) M.cur.reader.focus({preventScroll:true})
+  else M.cur.view.focus()
+ }
+}
+barsButton.onclick = toggleBars
+
 for(const b of document.querySelectorAll('[data-style]')){(b as any).onmousedown=(e:any)=>e.preventDefault();(b as any).onclick=()=>style((b as any).dataset.style)}
 $('#block').onchange=(e:any)=>{if(M.cur)M.cur.op('type',position(M.cur).l.number-1,e.target.value);e.target.value=''};
 $('#mode').onclick=()=>mode(M.cur);$('#source').onclick=()=>{M.cur.showSource();tools();spellSchedule(M.cur)};$('#side').onclick=()=>{M.side=!M.side;tools();recomputeLayouts()};$('#allow').onchange=()=>{M.cur.allowed=$('#allow').checked;render(M.cur,place(M.cur))};
@@ -153,6 +171,7 @@ window.addEventListener('keydown',(e:any)=>{
  const cur=M.cur,st=$('#settings')
  if(st.open){if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();cancelSettings()}else if(e.code==='KeyS'&&(e.ctrlKey||e.metaKey)&&!e.altKey){e.preventDefault();applyDraft(false)}return}
  if(!M.dialog.open){if(e.key==='Escape'&&cur&&!cur.find.hidden){e.preventDefault();hideFind(cur);return}
+  if(e.key==='F8'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){e.preventDefault();if(!e.repeat)toggleBars();return}
   if(e.key==='F7'&&!e.ctrlKey&&!e.altKey&&!e.metaKey){if(spellActiveFor(cur)){e.preventDefault();gotoIssue(cur,e.shiftKey?-1:1);return}}
   if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){if(cur&&!cur.read&&openSpellMenuAtCursor(cur)){e.preventDefault();return}}
   if((e.ctrlKey||e.metaKey)&&!e.altKey){if(e.code==='Comma'){e.preventDefault();openSettings();return}

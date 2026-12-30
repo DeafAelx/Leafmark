@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { normalizeHex, contrast, fixContrast, composite, formatRatio } from '../../contrast'
-import { BUILT_IN_THEMES, ALL_TOKENS, validateTheme, validateThemeFile, resolveTheme, contrastWarnings, serializeTheme, duplicateTheme, validateThemeName, slugify, themeCssVars } from '../../theme'
+import { BUILT_IN_THEMES, ALL_TOKENS, TOKEN_LABELS, validateTheme, validateThemeFile, resolveTheme, contrastWarnings, serializeTheme, duplicateTheme, validateThemeName, slugify, themeCssVars } from '../../theme'
 import { computeFlow, computePage, defaultLayout, freshLayout, presetLayout, validateLayout, parseNumber, toMm, fromMm, formatQuantity, mmToPx, applyOverride, rulerStep, validateSettings, defaultSettings, migrateLegacy, LAYOUT_PRESETS } from '../../layout'
 
 test('contrast: reference values from WCAG', () => {
@@ -29,6 +29,11 @@ test('fixContrast keeps hue direction and reaches target', () => {
   assert.ok(contrast(d, '#101A2C') >= 4.5, d)
   // Уже проходящий цвет не меняется.
   assert.equal(fixContrast('#000000', '#FFFFFF', 4.5), '#000000')
+})
+
+test('every theme color has a Russian name without changing the stored keys', () => {
+  assert.deepEqual(Object.keys(TOKEN_LABELS).sort(), [...ALL_TOKENS].sort())
+  for (const name of Object.values(TOKEN_LABELS)) assert.match(name, /^[А-ЯЁ][а-яёА-ЯЁ ]+$/)
 })
 
 test('built-in themes are complete and pass validation', () => {

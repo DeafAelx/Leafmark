@@ -2,7 +2,7 @@
  * Черновик (M.draft) живёт отдельно от committed. «Применить»/«ОК» коммитят его,
  * «Отмена»/Escape/× возвращают видимое состояние к committed (§22.2). */
 import {
-  BUILT_IN_THEMES, TOKEN_GROUPS, ALPHA_TOKENS, resolveTheme, contrastWarnings, describeWarning, fixContrast,
+  BUILT_IN_THEMES, TOKEN_GROUPS, TOKEN_LABELS, ALPHA_TOKENS, resolveTheme, contrastWarnings, describeWarning, fixContrast,
   validateThemeFile, serializeTheme, duplicateTheme, validateThemeName, slugify, type ThemeDef, type ResolvedTheme,
 } from './theme'
 import { normalizeHex } from './contrast'
@@ -11,7 +11,7 @@ import {
   UNIT_LABELS, applyOverride, type LayoutConfig, type LayoutOverride, type Unit,
 } from './layout'
 import { commitAndPersist, storeTheme, removeTheme, savePersonal, exportWordList } from './settings-store'
-import { M, $, toast, currentThemeVars, activeTheme, effectiveKind, themeDef, allThemes, afterCommit, title as tabTitle } from './editor'
+import { M, toast, currentThemeVars, activeTheme, effectiveKind, themeDef, allThemes, afterCommit, title as tabTitle } from './editor'
 import { applyLayoutToTab, docKeyOf, persistOverride } from './ui-layout'
 import { refreshSpellAll, retryLoad, ensureLoaded, updateSpellStatus, langModeFor } from './ui-spell'
 import { addWord as addDictWord, removeWord as removeDictWord } from './spell-dict'
@@ -466,7 +466,7 @@ function renderThemeEditor() {
   }, 'Цвета чтения брать из редактора'))
   host.append(top)
 
-  const cols = h('div', 'stCols'); host.append(cols)
+  const cols = h('div', 'stCols lm-color-editor'); host.append(cols)
   const left = h('div'); cols.append(left)
   const right = h('div'); cols.append(right)
   const base = (td.extends && BUILT_IN_THEMES.find(t => t.id === td.extends)) || BUILT_IN_THEMES.find(t => t.kind === td.kind)!
@@ -492,10 +492,12 @@ function renderThemeEditor() {
       const isOv = Object.prototype.hasOwnProperty.call(td.tokens, tk)
       const val = isOv ? td.tokens[tk] : base.tokens[tk]
       const r = h('div', 'lm-token-row' + (isOv ? ' overridden' : '')); r.title = isOv ? 'Изменён относительно пресета' : 'Значение пресета'
-      r.append(h('code', '', tk))
-      const pick = document.createElement('input'); pick.type = 'color'; pick.value = (normalizeHex(val) || '#000000').slice(0, 7); pick.setAttribute('aria-label', 'Палитра для ' + tk)
-      const txt = document.createElement('input'); txt.type = 'text'; txt.value = val; txt.spellcheck = false; txt.setAttribute('aria-label', 'HEX-код ' + tk)
-      const reset = button('↺', () => { delete td.tokens[tk]; d.themeDirty = true; applyDraftVisual(); renderThemeEditor() }, 'Сбросить к пресету'); reset.disabled = !isOv
+      const name = TOKEN_LABELS[tk]
+      const label = h('label', '', name)
+      const pick = document.createElement('input'); pick.type = 'color'; pick.value = (normalizeHex(val) || '#000000').slice(0, 7)
+      label.htmlFor = pick.id = 'color-' + tk
+      const txt = document.createElement('input'); txt.type = 'text'; txt.value = val; txt.spellcheck = false; txt.setAttribute('aria-label', 'HEX-код цвета «' + name + '»')
+      const reset = button('↺', () => { delete td.tokens[tk]; d.themeDirty = true; applyDraftVisual(); renderThemeEditor() }, 'Сбросить цвет «' + name + '»'); reset.disabled = !isOv
       const setVal = (n: string) => {
         td.tokens = { ...td.tokens, [tk]: n }; d.themeDirty = true
         r.classList.add('overridden'); r.title = 'Изменён относительно пресета'; reset.disabled = false
@@ -508,7 +510,7 @@ function renderThemeEditor() {
         txt.style.borderColor = ''; txt.title = ''; pick.value = n.slice(0, 7); setVal(n)
       }
       txt.onblur = () => { if (!normalizeHex(txt.value)) { txt.value = isOv ? td.tokens[tk] : base.tokens[tk]; txt.style.borderColor = '' } }
-      r.append(pick, txt, reset); left.append(r)
+      r.append(label, pick, txt, reset); left.append(r)
     }
   }
   refreshSide()
@@ -687,7 +689,7 @@ function renderLayout() {
     left.append(numRow('Правое поле', pg.rightMm, 0, 100, mm => { pg.rightMm = mm }, 0.5))
     left.append(numRow('Верхнее поле', pg.topMm, 0, 100, mm => { pg.topMm = mm }, 0.5))
     left.append(numRow('Нижнее поле', pg.bottomMm, 0, 100, mm => { pg.bottomMm = mm }, 0.5))
-    left.append(row('Масштаб страницы:', sel([['width', 'По ширине окна'], ['actual', 'Только масштаб (100% и zoom)']], pg.fit, v => { pg.fit = v; applyDraftVisual() }), 'Режим «Страница» — визуальная раскладка. Печать и PDF-экспорт в 0.3.0 не поддерживаются.'))
+    left.append(row('Масштаб страницы:', sel([['width', 'По ширине окна'], ['actual', 'Только масштаб (100% и zoom)']], pg.fit, v => { pg.fit = v; applyDraftVisual() }), 'Режим «Страница» — визуальная раскладка. Печать и экспорт в PDF не поддерживаются.'))
     left.append(row('Расположение листа:', alignSel(pg.align, v => { pg.align = v; applyDraftVisual() })))
   }
 
@@ -908,4 +910,3 @@ import { parseWordList as parseImport, exportWordList as serializeWordList } fro
 // Экспорт для editor.ts (обработчики ссылаются на функции этого модуля).
 export { commitAndPersist, SCHEMA_OK }
 const SCHEMA_OK = true
-void docKeyOf; void $; void mmToPx

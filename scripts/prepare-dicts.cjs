@@ -26,7 +26,7 @@ for (const p of pkgs) {
 const ns = JSON.parse(fs.readFileSync(path.join(root, 'node_modules/nspell/package.json'), 'utf8'));
 const nspellLic = fs.readFileSync(path.join(root, 'node_modules/nspell/license'), 'utf8');
 fs.writeFileSync(path.join(out, 'LICENSE-nspell.txt'), nspellLic);
-let readme = `# Словари и движок орфографии Leafmark 0.3.0\n\n`;
+let readme = `# Словари и движок орфографии Leafmark ${require('../package.json').version}\n\n`;
 readme += `Проверка орфографии выполняется полностью локально, без сети. Движок — [nspell](https://github.com/wooorm/nspell) ${ns.version} (лицензия ${ns.license}), реализация Hunspell-совместимых словарей на JavaScript; работает в Web Worker. Словари распространяются по своим лицензиям (не под лицензией nspell).\n\n`;
 readme += `| Язык | Пакет | Версия | Лицензия | Слов в .dic | .aff SHA-256 | .dic SHA-256 |\n|---|---|---|---|---|---|---|\n`;
 for (const m of meta) readme += `| ${m.id} | ${m.pkg} | ${m.version} | ${m.license} | ${m.words} | \`${m.affSha}\` | \`${m.dicSha}\` |\n`;

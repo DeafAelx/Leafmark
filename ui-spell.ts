@@ -184,38 +184,68 @@ function onMenuKey(e:any){
  else if(e.key==='ArrowUp'){e.preventDefault();items[(idx-1+items.length)%items.length]?.focus()}
 }
 function issueAt(t:any,pos:number):Issue|null{return (t.spellIssues as Issue[]).find((i:Issue)=>pos>=i.from&&pos<=i.to)||null}
+/** Выбираем именно нажатую пометку, даже если каретка находится в другом слове. */
+export function spellContextMenu(t:any,e:MouseEvent){
+ const mark = e.target instanceof Element && e.target.closest<HTMLElement>('.cm-spell-error[data-spell-id]')
+ if(!mark || !spellActiveFor(t) || M.draft) return
+ const issue = t.spellIssues.find((i:Issue)=>i.id===mark.dataset.spellId)
+ if(!issue || t.view.state.sliceDoc(issue.from,issue.to)!==issue.word) return
+ e.preventDefault()
+ e.stopPropagation()
+ const line = Array.from(mark.getClientRects()).find(r=>r.top<=e.clientY && e.clientY<=r.bottom)
+ openSpellMenu(t,issue,{left:e.clientX,top:line?.top??e.clientY,bottom:line?.bottom??e.clientY})
+}
 /** Меню для слова под курсором (Shift+F10 / клавиша Menu). Возвращает false, если курсор не на ошибке. */
 export function openSpellMenuAtCursor(t:any):boolean{
  if(!t||t.read||!t.view||!t.spellIssues.length)return false
  const it=issueAt(t,t.view.state.selection.main.head);if(!it)return false
  openSpellMenu(t,it,t.view.coordsAtPos(it.from));return true
 }
-const MENU_CSS='position:fixed;z-index:60;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px;min-width:230px;max-width:340px;box-shadow:0 4px 16px rgba(0,0,0,.25);font-size:13px'
+const MENU_CSS='position:fixed;z-index:60;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px;width:min(300px,calc(100vw - 8px));max-height:calc(100vh - 8px);overflow:auto;overflow-wrap:anywhere;box-shadow:0 4px 16px rgba(0,0,0,.25);font-size:13px'
 function menuButton(box:HTMLElement,label:string,fn:()=>void,disabled=false,title=''){
  const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');b.textContent=label;b.style.cssText='display:block;width:100%;text-align:left;padding:6px 10px;border-radius:5px;white-space:normal'
  if(disabled){b.disabled=true;b.style.opacity='.5'}if(title)b.title=title
  b.onclick=()=>{closeSpellMenu();fn()};box.append(b);return b
 }
-function placeMenu(box:HTMLElement,x:number,y:number){
+function placeMenu(box:HTMLElement,x:number,y:number,above=y){
  document.body.append(box);menu=box
- const r=box.getBoundingClientRect()
- let px=x,py=y
- if(px+r.width>innerWidth-4)px=innerWidth-r.width-4
- if(py+r.height>innerHeight-4)py=Math.max(4,y-r.height-24)
- box.style.left=Math.max(4,px)+'px';box.style.top=Math.max(4,py)+'px'
+ positionMenu(box,x,y,above)
  document.addEventListener('pointerdown',onDocDown,true);document.addEventListener('keydown',onMenuKey,true)
- box.querySelector('button:not([disabled])')?.focus()
+ box.tabIndex=-1
+ const first=box.querySelector<HTMLElement>('button:not([disabled])')
+ const target=first||box
+ target.focus({preventScroll:true})
 }
-async function openSpellMenu(t:any,it:Issue,coords:any){
+function positionMenu(box:HTMLElement,x:number,y:number,above:number){
+ const r=box.getBoundingClientRect()
+ const top=y+r.height<=innerHeight-4?y:above-r.height-4
+ box.style.left=Math.max(4,Math.min(x,innerWidth-r.width-4))+'px'
+ box.style.top=Math.max(4,top)+'px'
+}
+async function openSpellMenu(t:any,it:Issue,coords:{left:number,top:number,bottom:number}|null){
  closeSpellMenu();closeTip()
  const box=document.createElement('div');box.className='lm-menu';box.setAttribute('role','menu');box.style.cssText=MENU_CSS
  const head=document.createElement('div');head.style.cssText='padding:4px 10px;color:var(--mut);font-size:12px';head.textContent=`«${it.word}» · ${LANG_LABEL[it.lang]||it.lang}`;box.append(head)
+ const x=coords?.left??100,y=(coords?.bottom??100)+4,above=coords?.top??100
+ const loading=document.createElement('div')
+ loading.style.padding='6px 10px';loading.textContent='Подбираем варианты…';box.append(loading)
+ placeMenu(box,x,y,above)
+ const revision=t.revision,read=t.read
+ const sugg:string[]=await M.spell.client.suggest(it.word,it.lang)
+ if(menu!==box)return // Пока загружались подсказки, меню могли закрыть или открыть на другом слове.
+ if(t!==M.cur||revision!==t.revision||read!==t.read||!spellActiveFor(t)){closeSpellMenu();return}
  if(t.read){
-  menuButton(box,'Перейти к редактированию и исправить',()=>{switchMode(t)})
+  loading.textContent=sugg.length?sugg.join(', '):'Нет вариантов'
+  menuButton(box,'Перейти к редактированию',async()=>{
+   await switchMode(t)
+   if(t!==M.cur||t.read||t.revision!==revision)return
+   t.view.dispatch({selection:{anchor:it.from,head:it.to},scrollIntoView:true})
+   t.view.focus()
+   openSpellMenuAtCursor(t)
+  })
   menuButton(box,'Добавить в словарь',()=>dictAddWordUI(t,it.word))
  }else{
-  let sugg:string[]=[]
-  try{sugg=await M.spell.client.suggest(it.word,it.lang)}catch{sugg=[]}
+  loading.remove()
   if(sugg.length){for(const s of sugg)menuButton(box,s,()=>applySuggestion(t,it,s))}
   else menuButton(box,'Нет вариантов',()=>{t.view.focus()},true)
   const sep=()=>{const d=document.createElement('div');d.style.cssText='height:1px;background:var(--line);margin:4px 0';box.append(d)}
@@ -228,7 +258,8 @@ async function openSpellMenu(t:any,it:Issue,coords:any){
  }
  const sep=()=>{const d=document.createElement('div');d.style.cssText='height:1px;background:var(--line);margin:4px 0';box.append(d)};sep()
  menuButton(box,'Отключить проверку',()=>{M.committed={...M.committed,spellcheck:{...M.committed.spellcheck,enabled:false}};persistSettings();refreshSpellAll()})
- placeMenu(box,coords?coords.left:100,coords?coords.top+18:100)
+ positionMenu(box,x,y,above)
+ box.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus({preventScroll:true})
 }
 function openLangMenu(t:any,parent:HTMLElement){
  // Вложенное меню заменяет текущее; выбор языка документа сохраняется в переопределениях.
@@ -266,7 +297,7 @@ export function refreshSpellAll(){
 let tip:HTMLElement|null=null,tipTimer:any=null
 export function closeTip(){clearTimeout(tipTimer);if(tip){tip.remove();tip=null}}
 export function spellHover(e:MouseEvent){
- const t=M.cur;if(!t||!t.view||t.read||M.draft||!t.spellIssues.length){closeTip();return}
+ const t=M.cur;if(menu||!t||!t.view||t.read||M.draft||!t.spellIssues.length){closeTip();return}
  const pos=t.view.posAtCoords({x:e.clientX,y:e.clientY});if(pos==null){closeTip();return}
  const it=issueAt(t,pos);if(!it){closeTip();return}
  if(tip&&tip.dataset.id===it.id)return
@@ -274,6 +305,7 @@ export function spellHover(e:MouseEvent){
  tipTimer=setTimeout(async()=>{
   if(!M.tabs.includes(t)||!t.spellIssues.some((i:Issue)=>i.id===it.id))return
   let list:string[]=[];try{list=await M.spell.client.suggest(it.word,it.lang)}catch{list=[]}
+  if(menu||M.cur!==t||!t.spellIssues.includes(it))return
   closeTip();tip=document.createElement('div');tip.className='lm-spell-tip';tip.setAttribute('role','tooltip');tip.dataset.id=it.id
   tip.style.cssText='position:fixed;z-index:55;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;max-width:300px;box-shadow:0 2px 10px rgba(0,0,0,.2);pointer-events:none'
   const b=document.createElement('div');b.style.fontWeight='600';b.textContent=it.word;tip.append(b)
@@ -305,7 +337,7 @@ export function paintReadSpell(t:any){
     if(globalPos>=searchFrom){
      try{
       const mid=n.splitText(idx);const wordNode=mid.splitText(it.word.length)
-      const span=document.createElement('span');span.className='cm-spell-error';if(t.spellActive?.id===it.id)span.classList.add('cm-spell-active');span.title=it.word
+      const span=document.createElement('span');span.className='cm-spell-error';span.dataset.spellId=it.id;if(t.spellActive?.id===it.id)span.classList.add('cm-spell-active');span.title=it.word
       mid.replaceWith(span);span.append(mid);void wordNode;t.spellReadMarks.push(span)
       searchFrom=globalPos+it.word.length;found=true;break
      }catch{/* ignore */}

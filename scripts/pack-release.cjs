@@ -23,7 +23,8 @@ if (missing.length) { console.error('Нет обязательных файло�
 const distAssets = fs.existsSync(path.join(root, 'dist/assets')) ? fs.readdirSync(path.join(root, 'dist/assets')).map(f => 'dist/assets/' + f) : [];
 const list = [...required, ...distAssets];
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-if (!readme.includes('Leafmark 0.3.0')) { console.error('README без версии 0.3.0'); process.exit(1) }
+const { version } = require('../package.json')
+if (!readme.startsWith('# Leafmark ' + version + ' ')) { console.error('README без версии ' + version); process.exit(1) }
 if (fs.existsSync(out)) fs.rmSync(out);
 const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 const tmpPs = (name, body) => { const p = path.join(root, 'tmp', name); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, '\ufeff' + body, 'utf8'); return p };

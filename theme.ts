@@ -18,6 +18,63 @@ export const TOKEN_GROUPS: { id: string; title: string; tokens: string[] }[] = [
 
 export const ALL_TOKENS: string[] = TOKEN_GROUPS.flatMap(g => g.tokens)
 
+/** Подписи интерфейса. В файлах тем сохраняются исходные ключи. */
+export const TOKEN_LABELS: Record<string, string> = {
+  'app.background': 'Фон приложения',
+  'app.surface': 'Фон панелей',
+  'app.surfaceAlt': 'Фон подсветки',
+  'app.text': 'Основной текст',
+  'app.mutedText': 'Второстепенный текст',
+  'app.border': 'Границы и разделители',
+  'app.focusRing': 'Рамка фокуса',
+  'accent.background': 'Фон основной кнопки',
+  'accent.text': 'Текст основной кнопки',
+  'accent.hover': 'Кнопка при наведении',
+  'status.background': 'Фон строки состояния',
+  'status.success': 'Успешное действие',
+  'status.warning': 'Предупреждение',
+  'status.error': 'Сообщение об ошибке',
+  'editor.background': 'Фон редактора',
+  'editor.text': 'Текст редактора',
+  'editor.activeLine': 'Текущая строка',
+  'editor.gutter': 'Левое поле редактора',
+  'editor.indentGuide': 'Линии отступов',
+  'editor.heading': 'Заголовки в редакторе',
+  'editor.link': 'Ссылки в редакторе',
+  'editor.inlineCode': 'Код внутри строки',
+  'editor.codeBlock': 'Фон блока кода',
+  'editor.quote': 'Цитаты в редакторе',
+  'editor.taskDone': 'Выполненные задачи в редакторе',
+  'editor.caret': 'Текстовый курсор',
+  'editor.marker': 'Маркеры разметки',
+  'editor.bold': 'Полужирный текст',
+  'editor.italic': 'Курсив',
+  'editor.codeText': 'Текст блока кода',
+  'preview.background': 'Фон при чтении',
+  'preview.text': 'Текст при чтении',
+  'preview.link': 'Ссылки при чтении',
+  'preview.code': 'Код при чтении',
+  'preview.quote': 'Цитаты при чтении',
+  'preview.tableBorder': 'Границы таблиц',
+  'preview.heading': 'Заголовки при чтении',
+  'preview.taskDone': 'Выполненные задачи при чтении',
+  'selection.background': 'Фон выделения',
+  'selection.text': 'Выделенный текст',
+  'search.match': 'Все совпадения',
+  'search.activeMatch': 'Текущее совпадение',
+  'search.activeText': 'Текст текущего совпадения',
+  'checkbox.border': 'Контур флажка',
+  'checkbox.checked': 'Отмеченный флажок',
+  'editor.bullet': 'Маркеры списка',
+  'spell.error': 'Подчёркивание ошибки',
+  'spell.warning': 'Подчёркивание предупреждения',
+  'layout.paper': 'Цвет бумаги',
+  'layout.canvas': 'Фон вокруг страницы',
+  'layout.ruler': 'Линейки',
+  'layout.guide': 'Границы полей',
+  'layout.origin': 'Метка начала текста',
+}
+
 /** Токены, для которых допустима прозрачность (#RRGGBBAA). */
 export const ALPHA_TOKENS = new Set(['editor.activeLine', 'search.match', 'selection.background', 'layout.guide', 'layout.canvas'])
 
@@ -276,7 +333,7 @@ export function contrastWarnings(resolved: ResolvedTheme): ContrastWarning[] {
 }
 
 export function describeWarning(w: ContrastWarning): string {
-  return `${w.label}: ${w.fg} на ${w.bg} — ${formatRatio(w.ratio)} (нужно не менее ${w.min}:1)`
+  return `«${TOKEN_LABELS[w.fg]}» и «${TOKEN_LABELS[w.bg]}» — ${formatRatio(w.ratio)} (нужно не менее ${w.min}:1)`
 }
 
 /* ---------- Применение к DOM ---------- */

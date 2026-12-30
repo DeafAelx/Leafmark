@@ -1,4 +1,4 @@
-// UI-тесты Leafmark 0.3.0 в установленном Microsoft Edge (автономный Leafmark.html, file://).
+// UI-тесты Leafmark 0.3.1 в установленном Microsoft Edge (автономный Leafmark.html, file://).
 // Покрывают: настройки (Ctrl+,), темы (черновик/применение/отмена, сохранение), поля Flow/Page,
 // орфографию RU/EN (подчёркивание, подсказка → замена → отмена, личный словарь), масштаб.
 const { chromium } = require('playwright'), path = require('path'), fs = require('fs'), assert = require('node:assert/strict')
@@ -31,6 +31,66 @@ async function spellWait(p, n, timeout = 12000) {
 ;(async () => {
   const browser = await chromium.launch({ channel: 'msedge', headless: true })
   try {
+    {
+      const { p, errors, ctx } = await openPage(browser)
+      const bars = p.locator('header:visible, footer:visible')
+      const area = p.locator('#workspace')
+      const toggle = p.locator('#toggleBars')
+      const before = (await area.boundingBox()).height
+      assert.equal(await bars.count(), 2)
+      await p.keyboard.insertText('Текст')
+      await p.keyboard.press('Control+a')
+      await toggle.click()
+      assert.equal(await bars.count(), 0)
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+      assert.ok((await area.boundingBox()).height > before)
+      assert.ok(await p.locator('#tabs').isVisible() && await p.locator('#editTools').isVisible())
+      await p.keyboard.insertText('Замена')
+      assert.equal(await p.locator('.cm-content').innerText(), 'Замена')
+      await p.keyboard.press('F8')
+      assert.equal(await bars.count(), 2)
+      assert.equal((await area.boundingBox()).height, before)
+      await p.keyboard.press('F8')
+      await p.keyboard.press('Control+z')
+      assert.equal(await p.locator('.cm-content').innerText(), 'Текст')
+      await p.getByRole('button', { name: 'Показать панели' }).click()
+      assert.equal(await bars.count(), 2)
+      await toggle.click()
+      await p.reload()
+      await p.locator('.cm-content').waitFor()
+      assert.equal(await bars.count(), 2)
+      ok('Панели: кнопка и F8, выделение и история, сброс при перезапуске')
+      assert.deepEqual(errors, []); await ctx.close()
+    }
+    {
+      const { p, errors, ctx } = await openPage(browser)
+      const original = 'Превет, мир! Превет.'
+      await p.keyboard.insertText(original)
+      await p.keyboard.press('Control+Home')
+      assert.equal(await spellWait(p, 2), 2)
+      const marks = p.locator('.cm-content .cm-spell-error')
+      await marks.last().click({ button: 'right' })
+      const suggestion = p.getByRole('menuitem', { name: 'Привет', exact: true })
+      await suggestion.waitFor()
+      const word = await marks.last().boundingBox()
+      const menu = await p.getByRole('menu').boundingBox()
+      assert.ok(menu.y >= word.y + word.height || menu.y + menu.height <= word.y)
+      await suggestion.click()
+      assert.equal(await p.locator('.cm-content').innerText(), 'Превет, мир! Привет.')
+      await p.keyboard.press('Control+z')
+      assert.equal(await p.locator('.cm-content').innerText(), original)
+      assert.equal(await spellWait(p, 2), 2)
+      await marks.first().click({ button: 'right' })
+      await p.getByRole('menuitem', { name: 'Привет', exact: true }).waitFor()
+      await p.keyboard.press('Escape')
+      assert.equal(await p.locator('.lm-menu').count(), 0)
+      const nativeAllowed = await p.locator('.cm-line').first().evaluate(line =>
+        line.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2})))
+      assert.equal(nativeAllowed, true)
+      assert.equal(await p.locator('.lm-menu').count(), 0)
+      ok('ПКМ: второе вхождение, отмена, Escape, обычное меню вне пометок')
+      assert.deepEqual(errors, []); await ctx.close()
+    }
     /* ---------- 1. Орфография: RU/EN, подсказка, отмена ---------- */
     {
       const { p, errors, ctx } = await openPage(browser)
@@ -108,7 +168,11 @@ async function spellWait(p, n, timeout = 12000) {
       await p.locator('#sec-appearance button', { hasText: 'Изменить цвета…' }).click(); await p.waitForTimeout(150)
       const nameInput = p.locator('#sec-appearance input[aria-label="Имя темы"]')
       assert.ok((await nameInput.inputValue()).includes('моя'), 'ожидалось имя копии')
-      const row = p.locator('.lm-token-row', { hasText: 'editor.background' }).first()
+      const labels = await p.locator('.lm-token-row label').allInnerTexts()
+      assert.ok(labels.includes('Фон приложения'))
+      assert.ok(labels.every(label => /^[А-ЯЁ]/.test(label)), 'ожидались русские подписи цветов')
+      assert.equal(await p.getByLabel('HEX-код цвета «Фон приложения»').count(), 1)
+      const row = p.locator('.lm-token-row', { hasText: 'Фон редактора' }).first()
       const txt = row.locator('input[type=text]'); await txt.fill('#FFF8E7'); await p.waitForTimeout(150)
       const bgDraft = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lm-editor-background').trim())
       assert.equal(bgDraft, '#FFF8E7', 'предпросмотр цвета в редакторе не обновился')
@@ -123,21 +187,21 @@ async function spellWait(p, n, timeout = 12000) {
       assert.ok(keys.length >= 1, 'файл темы не сохранён')
       assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lm-editor-background').trim()), '#FFF8E7')
       ok('theme: копия встроенной темы, правка цвета live, сохранение пользовательской темы')
-      // Контраст: искусственно ломаем цвет текста и ждём предупреждение с именами токенов и比率
+      // Контраст: искусственно ломаем цвет текста и ждём предупреждение с названиями цветов и соотношением
       await p.locator('#settingsBtn').click(); await p.locator('#settings').waitFor({ state: 'visible' })
       await p.locator('#sec-appearance button', { hasText: 'Изменить цвета…' }).click(); await p.waitForTimeout(100)
-      const bgRow = p.locator('.lm-token-row', { hasText: 'editor.background' }).first()
-      const txRow = p.locator('.lm-token-row', { hasText: 'editor.text' }).first()
+      const bgRow = p.locator('.lm-token-row', { hasText: 'Фон редактора' }).first()
+      const txRow = p.locator('.lm-token-row', { hasText: 'Текст редактора' }).first()
       await bgRow.locator('input[type=text]').fill('#808080'); await txRow.locator('input[type=text]').fill('#909090'); await p.waitForTimeout(150)
       const warnText = await p.locator('.lm-contrast-box').innerText()
-      assert.match(warnText, /editor\.text на editor\.background/, 'нет пары токенов: ' + warnText.slice(0, 120))
+      assert.match(warnText, /«Текст редактора» и «Фон редактора»/, 'нет названий цветов: ' + warnText.slice(0, 120))
       assert.match(warnText, /\d+\.\d+:1/)
       const fixBtn = p.locator('.lm-contrast-box button').first(); assert.ok(await fixBtn.count() > 0, 'нет кнопки исправления контраста')
       await fixBtn.click(); await p.waitForTimeout(150)
       const after = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lm-editor-text').trim())
       assert.notEqual(after, '#909090', 'исправление контраста не изменило цвет')
       await p.keyboard.press('Escape'); await p.waitForTimeout(100)
-      ok('theme: предупреждение о контрасте с токенами и ratio, «Исправить» меняет цвет')
+      ok('theme: предупреждение о контрасте с названиями цветов, «Исправить» меняет цвет')
       assert.deepEqual(errors, []); await ctx.close()
     }
 
@@ -204,6 +268,15 @@ async function spellWait(p, n, timeout = 12000) {
       await p.locator('#sec-layout select').nth(1).selectOption('word-a4'); await p.locator('#stOk').click(); await p.waitForTimeout(500)
       assert.ok(await p.locator('.reader .lm-page').count() >= 1, 'страничные листы не построены в чтении')
       ok('read mode: Page-режим строит листы предпросмотра')
+      await p.locator('.reader .cm-spell-error').click({ button: 'right' })
+      const edit = p.getByRole('menuitem', { name: 'Перейти к редактированию' })
+      await edit.waitFor()
+      assert.match(await p.getByRole('menu').innerText(), /Привет/)
+      assert.equal(await p.evaluate(() => window.__lm.M.cur.text), before)
+      await edit.click()
+      await p.getByRole('menuitem', { name: 'Привет', exact: true }).click()
+      assert.equal(await p.evaluate(() => window.__lm.M.cur.text), before.replace('Превет', 'Привет'))
+      ok('ПКМ в чтении: подсказки без правки, замена после перехода к редактированию')
       assert.deepEqual(errors, []); await ctx.close()
     }
 
@@ -240,6 +313,6 @@ async function spellWait(p, n, timeout = 12000) {
       await ctx.close()
     }
 
-    console.log(`UI 0.3.0 PASS: ${pass}`)
+    console.log(`UI 0.3.1 PASS: ${pass}`)
   } finally { await browser.close() }
 })().catch(e => { console.error(e); process.exitCode = 1 })

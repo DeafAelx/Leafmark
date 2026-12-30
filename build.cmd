@@ -1,5 +1,5 @@
 @echo off
-rem Сборка Leafmark 0.3.0: интерфейс, автономный HTML, тесты Rust и exe.
+rem Сборка Leafmark 0.3.1: интерфейс, автономный HTML, тесты Rust и exe.
 call local.cmd
 where cargo >nul 2>nul || (echo Rust stable MSVC required & exit /b 1)
 call npm.cmd install --no-fund --no-audit || exit /b 1
