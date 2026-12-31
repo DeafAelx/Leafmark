@@ -266,3 +266,30 @@ button.lm-primary{background:var(--btn);color:var(--lm-accent-text)}
 .lm-swatch-button:hover{outline:2px solid var(--accent);outline-offset:1px}
 .lm-token-row.lm-selected{box-shadow:inset 3px 0 var(--accent)}
 .lm-token-row{scroll-margin-top:44px}
+
+/* Локальная проверка текста */
+#grammarStatus{font-size:13px;padding:4px 6px}
+#grammarStatus.has-findings{color:var(--accent)}
+.cm-editor .lm-grammar{text-decoration:underline wavy var(--accent);text-underline-offset:4px}
+#review{padding:0;width:530px;max-width:95vw;max-height:88vh;overflow:hidden;border:1px solid var(--line);box-shadow:0 12px 50px #0002}
+#review[open]{display:flex;flex-direction:column}
+#reviewTitle{font-size:16px;margin:0}
+#reviewBody{overflow:auto;padding:17px 20px;line-height:1.45;overflow-wrap:anywhere}
+#reviewBody .lm-info{margin:6px 0}
+#reviewBody .lm-info:empty{display:none}
+.review-toggle,.review-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.review-row{margin-top:8px}
+.review-row strong{margin-right:auto}
+.review-item{border-top:1px solid var(--line);padding:14px 0 0;margin-top:12px}
+.review-field{display:block;color:var(--mut);font-size:13px;margin:10px 0 0}
+.review-field :is(select,textarea),.review-row input{border:1px solid var(--line);border-radius:7px;padding:7px 9px;color:var(--ink);background:var(--bg);font:14px 'Segoe UI',sans-serif}
+.review-field :is(select,textarea){display:block;width:100%;margin-top:4px;resize:vertical}
+.review-row input{flex:1;min-width:145px}
+.review-intro,.review-after{padding:11px 14px;border-radius:8px;background:var(--panel);margin-bottom:12px}
+.review-before,.review-after{white-space:pre-wrap}
+.review-before{color:var(--mut);margin-bottom:7px}
+.review-after{border-left:3px solid var(--accent);margin-bottom:6px}
+.review-choice{color:var(--accent);border:1px solid var(--line)}
+#review progress{width:100%;accent-color:var(--accent)}
+.review-selects{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}
+.review-selects select{min-width:0;text-overflow:ellipsis}

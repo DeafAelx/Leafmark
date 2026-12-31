@@ -1,7 +1,8 @@
 {
   "private": true,
   "scripts": {
-    "build": "vite build"
+    "build": "vite build",
+    "build:ai": "vite build --mode ai"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -24,5 +25,5 @@
     "esbuild": "^0.28.2"
   },
   "name": "leafmark",
-  "version": "0.3.2"
+  "version": "0.4.0"
 }

@@ -1,3 +1,4 @@
+import { reviewCommands, runCheck } from './review'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { M, $, make, native, title, toast, goto, mode, outline, operate, hideFind } from './editor'
 import { recomputeLayouts } from './ui-layout'
@@ -176,6 +177,7 @@ function palette(){
   const commands:Action[]=[
     [focusMode()?'Выйти из режима концентрации':'Режим концентрации','F9',()=>focusToggle(false)],
     [full?'Выйти из полноэкранного режима':'Концентрация на весь экран','Shift+F9',()=>focusToggle(true)],
+    ...reviewCommands(),
     ['История изменений','',historyView],
     ['Невыполненные задачи','',tasks],
     ['Статистика и время чтения','',statistics],
@@ -233,6 +235,11 @@ function hideFlyout(){
 }
 export function workspaceKeys(e:KeyboardEvent){
   if($('#actions').open)return true
+  if(native&&e.key==='F6'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+    e.preventDefault()
+    if(!e.repeat)runCheck(e.shiftKey)
+    return true
+  }
   if(e.ctrlKey&&e.shiftKey&&!e.altKey&&e.code==='KeyP'){
     e.preventDefault();palette();return true
   }

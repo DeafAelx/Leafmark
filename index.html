@@ -12,16 +12,20 @@
 </button></div>
 <nav><div id="editTools"><select id="block" aria-label="Тип блока"><option value="">Тип блока</option><option value="p">Абзац</option><option value="h">Раздел</option><option value="section">Раздел с задачей</option><option value="task">Задача</option><option value="ul">Список</option><option value="ol">Нумерация</option><option value="q">Цитата</option><option value="code">Блок кода</option></select><button data-style="**" title="Жирный (Ctrl+B)"><b>Ж</b></button><button data-style="*" title="Курсив (Ctrl+I)"><em>К</em></button><button data-style="<u>" title="Подчёркивание (Ctrl+U)"><u>Ч</u></button><button data-style="~~" title="Зачёркивание"><s>З</s></button><button data-style="[" >Ссылка</button><button data-style="`">&lt;/&gt;</button><button id="del" hidden>Удалить строку</button></div><label id="permission" hidden><input id="allow" type="checkbox" checked> Разрешить отмечать чекбоксы</label><div class="spacer"></div><button id="spellBtn" title="Орфография: вкл/выкл" aria-label="Орфография">Аа</button><button id="undo" title="Отменить (Ctrl+Z)">↶</button><button id="redo" title="Повторить (Ctrl+Y)">↷</button><button id="find" title="Ctrl+F">Поиск</button><button id="source">Исходник</button><button id="mode">Чтение</button></nav>
 <section><aside><small>ОГЛАВЛЕНИЕ</small><div id="toc"></div></aside><div id="workspace"></div></section>
-<footer id="statusBar"><button id="status"></button><span id="spellStatus" hidden></span><div class="spacer"></div><button id="pos" title="Статистика и время чтения"></button><button id="count" title="Невыполненные задачи"></button><div id="scale"><button id="smaller">−</button><button id="percent" title="Сбросить (Ctrl+0)">100%</button><button id="larger">+</button></div></footer>
+<footer id="statusBar"><button id="status"></button><span id="spellStatus" hidden></span><button hidden id="grammarStatus" title="Проверка текста"></button><div class="spacer"></div><button id="pos" title="Статистика и время чтения"></button><button id="count" title="Невыполненные задачи"></button><div id="scale"><button id="smaller">−</button><button id="percent" title="Сбросить (Ctrl+0)">100%</button><button id="larger">+</button></div></footer>
 <dialog id="conflict"><h3>Файл изменён на диске</h3><p>Ваши правки остаются во вкладке. Можно сохранить их в новый файл или перечитать версию с диска.</p><button id="reload">Перечитать</button><button id="keep">Сохранить копию</button><button id="cancel">Назад</button></dialog>
 <!-- Настройки: Оформление / Поля и абзацы / Орфография -->
 <dialog id="settings" aria-label="Настройки"><div class="stHead"><h2>Настройки</h2><button id="stClose" aria-label="Закрыть">×</button></div>
 <div class="stBody"><div class="stNav" role="tablist" aria-label="Разделы настроек">
 <button role="tab" data-section="appearance" id="tab-appearance">Оформление</button><button role="tab" data-section="layout" id="tab-layout">Поля и абзацы</button><button role="tab" data-section="spelling" id="tab-spelling">Орфография</button>
-<div class="stNavFoot"><button id="stResetAll" class="danger">Сбросить всё…</button></div></div>
+<button id="reviewPrefs" hidden></button><div class="stNavFoot"><button id="stResetAll" class="danger">Сбросить всё…</button></div></div>
 <div class="stContent"><div id="sec-appearance" class="stSection" role="tabpanel"></div><div id="sec-layout" class="stSection" role="tabpanel" hidden></div><div id="sec-spelling" class="stSection" role="tabpanel" hidden></div>
 <div id="stMsg" class="stMsg" role="status" hidden></div></div></div>
 <div class="stFoot"><span id="stTarget" class="stTarget"></span><span class="spacer"></span><button id="stReset">Сбросить раздел</button><button id="stCancel">Отмена</button><button id="stApply">Применить</button><button id="stOk">ОК</button></div></dialog>
+<dialog id="review" aria-labelledby="reviewTitle">
+  <div class="stHead"><h2 id="reviewTitle"></h2><button id="reviewClose" aria-label="Закрыть проверку">×</button></div>
+  <div id="reviewBody"></div>
+</dialog>
 <dialog id="actions" aria-labelledby="actionTitle">
 <div class="stHead"><h2 id="actionTitle"></h2><button id="actionClose" aria-label="Закрыть">×</button></div>
 <div id="actionBody"></div>

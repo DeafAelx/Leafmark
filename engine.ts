@@ -144,6 +144,23 @@ function enter(t){return v=>{
 /* ---------- Необязательные расширения 0.3.0 ----------
  * Создаются один раз на вкладку; изменения темы и полей идут через Compartment,
  * без пересоздания EditorState (§14 PERF-03, COLOR-14). */
+const grammarEffect=StateEffect.define<readonly {from:number;to:number;message:string}[]>()
+const grammarMarks=StateField.define({
+ create:()=>Decoration.none,
+ update(value,tr){
+  if(tr.docChanged)return Decoration.none
+  for(const e of tr.effects)if(e.is(grammarEffect)){
+   return Decoration.set(e.value.map((m,i)=>Decoration.mark({
+    class:'lm-grammar',attributes:{'data-finding':String(i),title:m.message}
+   }).range(m.from,m.to)),true)
+  }
+  return value
+ },
+ provide:field=>EditorView.decorations.from(field)
+})
+export function markGrammar(view:EditorView,issues:readonly {from:number;to:number;message:string}[]){
+ view.dispatch({effects:grammarEffect.of(issues)})
+}
 const themeComp=new Compartment(), spellComp=new Compartment(), layoutComp=new Compartment()
 export const setThemeExt=StateEffect.define<Extension>()
 export const setSpellExt=StateEffect.define<Extension>()
@@ -167,7 +184,7 @@ export function createEditor(t,host,text,notify){
  const keyList=[{key:'Alt-ArrowUp',run:()=>moveBlock(t,-1)},{key:'Alt-ArrowDown',run:()=>moveBlock(t,1)},{key:'Enter',run:enter(t)},{key:'Backspace',run:boundary(t,-1)},{key:'Delete',run:boundary(t,1)},{key:'Tab',run:tabKey(false),shift:tabKey(true)}]
  for(const dir of [-1,1])keyList.push({key:dir<0?'ArrowUp':'ArrowDown',run:goVertical(t,dir,false),shift:goVertical(t,dir,true)})
  // spellcheck="false" у contenteditable: при активном встроенном движке не должно быть двух конкурирующих подчёркиваний (§25.1).
- const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),themeComp.of(t.themeExt||[]),spellComp.of(t.spellExt||[]),layoutComp.of(t.layoutExt||[]),spellMarks,EditorView.contentAttributes.of({spellcheck:'false'}),history(),drawSelection(),highlightActiveLine(),EditorView.lineWrapping,search(),codeFolding({placeholderDOM:foldPlaceholder}),foldService.of((st,start)=>foldRange(t,st.doc,st.doc.lineAt(start).number-1)),keymap.of([...keyList,...foldKeymap,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
+ const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),themeComp.of(t.themeExt||[]),spellComp.of(t.spellExt||[]),layoutComp.of(t.layoutExt||[]),spellMarks,grammarMarks,EditorView.contentAttributes.of({spellcheck:'false'}),history(),drawSelection(),highlightActiveLine(),EditorView.lineWrapping,search(),codeFolding({placeholderDOM:foldPlaceholder}),foldService.of((st,start)=>foldRange(t,st.doc,st.doc.lineAt(start).number-1)),keymap.of([...keyList,...foldKeymap,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
 }
 /** Move a selection or a whole task/heading branch without re-encoding Markdown. */
 export function moveBlock(t,dir:number){

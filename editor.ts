@@ -1,3 +1,4 @@
+import { withAI, initReview, scheduleGrammar, reviewContext, reviewStatus, clearReview } from './review'
 import { initWorkspace, workspaceKeys } from './workspace'
 import { bindFile, checkpoint, trackEdit, startSession, scheduleSession, flushSession } from './recovery'
 import {invoke as nativeInvoke} from '@tauri-apps/api/core'
@@ -41,12 +42,12 @@ export const dirty=(t:any)=>t.text!==t.base
 export function sync(t:any){
  t.tab.className='tab'+(M.panes.includes(t)?' shown':'')+(M.cur===t?' active':'');t.pane.classList.toggle('active',t===M.cur)
  const name=(t.conflict||t.error?'⚠ ':dirty(t)?'● ':'')+title(t);t.label.textContent=t.name.textContent=name;t.label.title=t.path||name;t.label.setAttribute('aria-pressed',String(t===M.cur));t.action.textContent=t.read?'Редактировать':'Читать'
- if(M.cur===t){document.title=title(t)+' — Leafmark';if(native&&lastTitle!==document.title){lastTitle=document.title;getCurrentWindow().setTitle(document.title).catch(()=>{})}
+ if(M.cur===t){document.title=title(t)+(withAI?' — Leafmark AI':' — Leafmark');if(native&&lastTitle!==document.title){lastTitle=document.title;getCurrentWindow().setTitle(document.title).catch(()=>{})}
  $('#status').textContent=t.conflict?'Конфликт — решить':t.error?'Ошибка — повторить':t.saving?'Сохранение…':dirty(t)?'Не сохранено':t.path?'Сохранено':'Новый документ';$('#status').title=t.error||t.path||''}
 }
 let lastTitle:string|undefined
 export function stats(){const t=M.cur;if(!t)return;const {col,l}=position(t);$('#pos').textContent=t.read?'Чтение':`Стр ${l.number} · Стлб ${col+1}`;$('#del').hidden=t.read||!!(t.source?l.text:t.rows[l.number-1]?.body||'').trim()}
-export function tools(){if(!M.cur)return;let t=M.cur;$('#mode').textContent=t.read?'Редактирование':'Чтение';$('#permission').hidden=!t.read;$('#allow').checked=t.allowed;$('#source').classList.toggle('on',t.source);$('#source').hidden=t.read;$('#editTools').hidden=t.read||t.source;$('#undo').disabled=$('#redo').disabled=t.read;$('#split').classList.toggle('on',M.panes.length===2);$('#split').textContent=M.panes.length===2?'◫ Одна панель':'◫ Две панели';$('aside').hidden=!M.side;stats();outline();refreshSpellStatus()}
+export function tools(){if(!M.cur)return;let t=M.cur;$('#mode').textContent=t.read?'Редактирование':'Чтение';$('#permission').hidden=!t.read;$('#allow').checked=t.allowed;$('#source').classList.toggle('on',t.source);$('#source').hidden=t.read;$('#editTools').hidden=t.read||t.source;$('#undo').disabled=$('#redo').disabled=t.read;$('#split').classList.toggle('on',M.panes.length===2);$('#split').textContent=M.panes.length===2?'◫ Одна панель':'◫ Две панели';$('aside').hidden=!M.side;stats();outline();refreshSpellStatus();reviewStatus(t)}
 export function outline(){const t=M.cur;if(!t)return;const toc=$('#toc');toc.replaceChildren();let tasks=0,done=0;
  (t.rows||[]).forEach((r:any,i:number)=>{if(r.task){tasks++;if(r.done)done++}if(!r.level)return;let a=make('button',toc,'',r.body||'Раздел');a.style.paddingLeft=8+(r.level-1)*12+'px';a.onclick=()=>goto(t,i)})
  if(!toc.childElementCount)make('div',toc,'empty','Заголовки документа появятся здесь');$('#count').textContent=tasks?`${done} из ${tasks} задач`:''}
@@ -55,7 +56,7 @@ export function goto(t:any,i:number){if(t.read){const anchor=nearest(t,i);if(anc
 export function focusTab(t:any){if(M.cur===t)return;M.cur=t;scheduleSession();for(const x of M.tabs)sync(x);tools();t.tab.scrollIntoView({inline:'nearest',block:'nearest'});optionsChanged()}
 export function layout(t:any){
  for(const x of M.tabs){x.pane.hidden=!M.panes.includes(x);x.pane.style.order=String(M.panes.indexOf(x))}
- M.work.classList.toggle('dual',M.panes.length===2);focusTab(t);for(const x of M.tabs)sync(x);tools();for(const p of M.panes){p.view.requestMeasure();applyLayoutToTab(p)}if(!t.read)t.view.focus();else t.reader.focus({preventScroll:true});recomputeLayouts()}
+ M.work.classList.toggle('dual',M.panes.length===2);focusTab(t);for(const x of M.tabs)sync(x);tools();for(const p of M.panes){p.view.requestMeasure();applyLayoutToTab(p);scheduleGrammar(p)}if(!t.read)t.view.focus();else t.reader.focus({preventScroll:true});recomputeLayouts()}
 export function show(t:any){if(!M.panes.includes(t))M.panes[Math.max(0,M.panes.indexOf(M.cur))]=t;layout(t)}
 export function split(other:any=null){
  if(M.panes.length===2&&!other){M.panes=[M.cur];layout(M.cur);return}
@@ -63,7 +64,7 @@ export function split(other:any=null){
  if(M.panes.length===1){M.side=false;M.panes=[M.cur,right]}else M.panes[1-M.panes.indexOf(M.cur)]=right;layout(right);tools()
 }
 export function schedule(t:any){clearTimeout(t.timer);if(t.path&&dirty(t)&&!t.conflict&&!t.saving&&!t.error)t.timer=setTimeout(()=>save(t),M.committed.editor.autosaveDelayMs||1000)}
-export function changed(t:any,doc:boolean){if(!t.view)return;scheduleSession();if(doc){trackEdit(t);t.text=fileText(t);t.error=null;t.revision++;sync(t);schedule(t);if(M.cur===t)outline();spellSchedule(t)}
+export function changed(t:any,doc:boolean){if(!t.view)return;scheduleSession();if(doc){scheduleGrammar(t,true);trackEdit(t);t.text=fileText(t);t.error=null;t.revision++;sync(t);schedule(t);if(M.cur===t)outline();spellSchedule(t)}
  if(M.cur===t)stats()}
 export function create(path='',text='',id=++M.uid){
  const t:any={id,path,text,base:text,bom:text.startsWith('\uFEFF')?'\uFEFF':'',read:false,source:false,allowed:true,revision:0,render:0};M.tabs.push(t)
@@ -72,12 +73,12 @@ export function create(path='',text='',id=++M.uid){
  t.pane.onpointerdown=()=>focusTab(t);t.pane.onfocusin=()=>focusTab(t);
  t.find=make('div',t.pane,'findBar');t.find.hidden=true;t.q=make('input',t.find);t.q.placeholder='Найти в документе';t.q.setAttribute('aria-label','Найти в документе');t.results=make('span',t.find);make('button',t.find,'','↑').onclick=()=>searchFor(t,-1);make('button',t.find,'','↓').onclick=()=>searchFor(t,1);make('button',t.find,'','×').onclick=()=>hideFind(t);t.q.oninput=()=>searchFor(t,0);t.q.onkeydown=(e:any)=>{if(e.key==='Enter')searchFor(t,e.shiftKey?-1:1);if(e.key==='Escape')hideFind(t)}
  t.host=make('div',t.pane,'holder');t.reader=make('div',t.pane,'reader');t.reader.tabIndex=0;t.reader.hidden=true;t.reader.onclick=(e:any)=>{const a=e.target.closest('a');if(a){e.preventDefault();if(/^https?:/i.test(a.protocol))window.open(a.href,'_blank','noopener')}};
- t.pane.addEventListener('contextmenu',(e:MouseEvent)=>spellContextMenu(t,e),true)
+ t.pane.addEventListener('contextmenu',(e:MouseEvent)=>{spellContextMenu(t,e);if(!e.defaultPrevented)reviewContext(t,e)},true)
  t.guides=make('div',t.pane,'lm-guides');t.guides.hidden=true;t.rulerH=make('div',t.pane,'lm-ruler-h');t.rulerH.hidden=true;t.rulerV=make('div',t.pane,'lm-ruler-v');t.rulerV.hidden=true;t.narrowNote=make('div',t.pane,'lm-narrow-note');t.narrowNote.hidden=true
  t.op=(op:string,i:number,value='')=>operate(t,op,i,value);t.docKey=null;spellInitTab(t);t.host.addEventListener('mousemove',spellHover);t.host.addEventListener('mouseleave',closeTip);t.reader.addEventListener('mouseleave',closeTip)
  t.view=createEditor(t,t.host,text,changed);sync(t);return t
 }
-export function dispose(t:any){clearTimeout(t.timer);clearTimeout(t.snapshotTimer);spellDisposeTab(t);scheduleSession();M.tabs.splice(M.tabs.indexOf(t),1);try{t.view.destroy()}catch{/**/};t.pane.remove();t.tab.remove();invoke('forget',{tab:t.id}).catch(console.error)}
+export function dispose(t:any){clearTimeout(t.timer);clearTimeout(t.snapshotTimer);clearReview(t);spellDisposeTab(t);scheduleSession();M.tabs.splice(M.tabs.indexOf(t),1);try{t.view.destroy()}catch{/**/};t.pane.remove();t.tab.remove();invoke('forget',{tab:t.id}).catch(console.error)}
 export async function close(t:any){if(!t||t.saving||M.opening)return;if(dirty(t)&&!confirm(`Закрыть «${title(t)}» без сохранения?`))return;const i=M.tabs.indexOf(t);M.panes=M.panes.filter((p:any)=>p!==t);const wasCur=M.cur===t;dispose(t);if(!M.tabs.length)create();if(!M.panes.length)M.panes=[M.tabs[Math.min(i,M.tabs.length-1)]];if(wasCur)M.cur=null;layout(M.cur||M.panes[0]);tools()}
 export async function open(mode='open'){
  if(M.opening)return;const prior=M.cur,reload=mode==='reload',id=reload?prior.id:++M.uid;let kept=reload;
@@ -85,7 +86,7 @@ export async function open(mode='open'){
  M.opening=true;if(reload)prior.pane.inert=true;
  try{const result:any=await invoke('load',{tab:id,mode});if(!result)return;const [path,s,other]=result;
  if(!reload){const existing=M.tabs.find((t:any)=>t.id===other||(native&&t.path&&t.path.toLowerCase()===path.toLowerCase()));if(existing){show(existing);return}}
- if(reload){prior.view.destroy();prior.host.replaceChildren();Object.assign(prior,{text:s,base:s,bom:s.startsWith('\uFEFF')?'\uFEFF':'',conflict:false,error:null,read:false,source:false});prior.revision++;prior.render++;prior.host.hidden=false;prior.reader.hidden=true;prior.host.classList.remove('source');spellResetTab(prior);prior.docKey=null;prior.view=createEditor(prior,prior.host,s,changed);applyDocOverride(prior);layout(prior);spellSchedule(prior);return}
+ if(reload){clearReview(prior);prior.view.destroy();prior.host.replaceChildren();Object.assign(prior,{text:s,base:s,bom:s.startsWith('\uFEFF')?'\uFEFF':'',conflict:false,error:null,read:false,source:false});prior.revision++;prior.render++;prior.host.hidden=false;prior.reader.hidden=true;prior.host.classList.remove('source');spellResetTab(prior);prior.docKey=null;prior.view=createEditor(prior,prior.host,s,changed);applyDocOverride(prior);layout(prior);spellSchedule(prior);return}
  const t=create(path,s,id);bindFile(t);kept=true;applyDocOverride(t);const reuse=prior&&!prior.path&&!prior.text&&!prior.saving&&prior.revision===0;const idx=M.panes.indexOf(prior);if(reuse&&idx>=0){M.panes[idx]=t;dispose(prior)}show(t);spellSchedule(t)
  }catch(e){alert('Не удалось открыть файл: '+String(e))}finally{M.opening=false;if(reload)prior.pane.inert=false;if(!kept)invoke('forget',{tab:id}).catch(console.error)}
 }
@@ -170,6 +171,7 @@ $('#reload').onclick=()=>{M.dialog.close();open('reload')};$('#keep').onclick=()
 $('#smaller').onclick=()=>scale(M.zoom-10);$('#larger').onclick=()=>scale(M.zoom+10);$('#percent').onclick=()=>scale(100);
 window.addEventListener('wheel',(e:any)=>{if(e.ctrlKey&&e.deltaY&&!M.dialog.open&&!$('#settings').open){e.preventDefault();scale(M.zoom-Math.sign(e.deltaY)*(Math.abs(e.deltaY)>45?10:Math.max(1,Math.round(Math.abs(e.deltaY)*M.zoom/100))))}},{passive:false,capture:true});
 window.addEventListener('keydown',(e:any)=>{
+ if($('#review').open)return
  const cur=M.cur,st=$('#settings')
  if(st.open){if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();cancelSettings()}else if(e.code==='KeyS'&&(e.ctrlKey||e.metaKey)&&!e.altKey){e.preventDefault();applyDraft(false)}return}
  if(!M.dialog.open && cur && workspaceKeys(e))return
@@ -204,6 +206,7 @@ async function boot(){
  show(create())
  startSpell()
  initWorkspace()
+ initReview()
  if(native)await open('startup')
  await startSession()
  window.addEventListener('pagehide',flushSession)

@@ -1,6 +1,6 @@
 [package]
 name="leafmark"
-version="0.3.2"
+version="0.4.0"
 edition="2021"
 [build-dependencies]
 tauri-build="2"
@@ -16,3 +16,26 @@ serde_json = "1"
 [profile.release]
 opt-level=1
 strip=true
+
+[features]
+ai = ["dep:reqwest", "dep:sha2", "dep:uuid", "dep:windows-sys"]
+
+[dependencies.reqwest]
+version = "0.12"
+default-features = false
+features = ["blocking", "json", "rustls-tls"]
+optional = true
+
+[dependencies.sha2]
+version = "0.11"
+optional = true
+
+[dependencies.uuid]
+version = "1"
+features = ["v4"]
+optional = true
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = ["Win32_Security_Credentials", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"]
+optional = true
