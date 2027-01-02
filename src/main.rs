@@ -4,6 +4,7 @@ mod settings;
 mod session;
 mod grammar;
 #[cfg(feature="ai")] mod ai;
+#[cfg(feature="ai")] mod provider;
 #[cfg(feature="ai")] mod download;
 #[cfg(feature="ai")] mod vault;
 use std::{fs,io::Write,path::{Path,PathBuf},sync::Mutex};
@@ -60,7 +61,8 @@ fn main(){
   let dir=app.path().app_data_dir().unwrap_or_else(|_|PathBuf::from("."));app.manage(Vault::new(dir));Ok(())
  }).manage(Db::default()).invoke_handler(tauri::generate_handler![load,save,forget,session::save_session,session::restore_session,model::edit,model::view,prefs_read,prefs_write,theme_list,theme_read,theme_write,theme_delete,
     grammar::grammar,
-    #[cfg(feature="ai")] vault::ai_key,
+    #[cfg(feature="ai")] ai::ai_models,
+    #[cfg(feature="ai")] ai::ai_credential,
     #[cfg(feature="ai")] download::ai_download,
     #[cfg(feature="ai")] download::ai_status,
     #[cfg(feature="ai")] download::ai_pause,

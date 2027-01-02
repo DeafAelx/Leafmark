@@ -1,5 +1,5 @@
 import {EditorState,StateEffect,StateField,EditorSelection,Prec,Compartment,RangeSetBuilder,type Extension} from '@codemirror/state'
-import {EditorView,Decoration,WidgetType,keymap,drawSelection,highlightActiveLine,lineNumbers,GutterMarker,gutter,lineNumberGutter} from '@codemirror/view'
+import {EditorView,Decoration,WidgetType,keymap,highlightActiveLine,lineNumbers,GutterMarker,gutter,lineNumberGutter} from '@codemirror/view'
 import {history,historyKeymap,defaultKeymap,indentWithTab,invertedEffects,undo,redo} from '@codemirror/commands'
 import {codeFolding,foldService,foldKeymap,foldEffect,unfoldEffect,foldedRanges,unfoldAll} from '@codemirror/language'
 import {search,SearchQuery,setSearchQuery,findNext,findPrevious} from '@codemirror/search'
@@ -165,7 +165,12 @@ const themeComp=new Compartment(), spellComp=new Compartment(), layoutComp=new C
 export const setThemeExt=StateEffect.define<Extension>()
 export const setSpellExt=StateEffect.define<Extension>()
 export const setLayoutExt=StateEffect.define<Extension>()
-const spellMarks=StateField.define<{issues:{from:number;to:number;id:string}[],active:string|null}>({create:()=>({issues:[],active:null}),update(v,tr){for(const e of tr.effects)if(e.is(setSpellIssues))return e.value;return v},provide:f=>EditorView.decorations.from(f,v=>{
+const spellMarks=StateField.define<{issues:{from:number;to:number;id:string}[],active:string|null}>({create:()=>({issues:[],active:null}),update(v,tr){
+ // Spelling ranges refer to the previous revision and can exceed the new document length.
+ if(tr.docChanged)return {issues:[],active:null}
+ for(const e of tr.effects)if(e.is(setSpellIssues))return e.value
+ return v
+},provide:f=>EditorView.decorations.from(f,v=>{
  if(!v.issues.length)return Decoration.none
  const b=new RangeSetBuilder<Decoration>();for(const i of v.issues.slice().sort((a,b)=>a.from-b.from)){if(i.from<0)continue;b.add(i.from,Math.max(i.from,i.to),Decoration.mark({attributes:{'data-spell-id':i.id},class:'cm-spell-error'+(v.active===i.id?' cm-spell-active':'')}))}return b.finish()})})
 const setSpellIssues=StateEffect.define<{issues:{from:number;to:number;id:string}[],active:string|null}>()
@@ -184,7 +189,7 @@ export function createEditor(t,host,text,notify){
  const keyList=[{key:'Alt-ArrowUp',run:()=>moveBlock(t,-1)},{key:'Alt-ArrowDown',run:()=>moveBlock(t,1)},{key:'Enter',run:enter(t)},{key:'Backspace',run:boundary(t,-1)},{key:'Delete',run:boundary(t,1)},{key:'Tab',run:tabKey(false),shift:tabKey(true)}]
  for(const dir of [-1,1])keyList.push({key:dir<0?'ArrowUp':'ArrowDown',run:goVertical(t,dir,false),shift:goVertical(t,dir,true)})
  // spellcheck="false" у contenteditable: при активном встроенном движке не должно быть двух конкурирующих подчёркиваний (§25.1).
- const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),themeComp.of(t.themeExt||[]),spellComp.of(t.spellExt||[]),layoutComp.of(t.layoutExt||[]),spellMarks,grammarMarks,EditorView.contentAttributes.of({spellcheck:'false'}),history(),drawSelection(),highlightActiveLine(),EditorView.lineWrapping,search(),codeFolding({placeholderDOM:foldPlaceholder}),foldService.of((st,start)=>foldRange(t,st.doc,st.doc.lineAt(start).number-1)),keymap.of([...keyList,...foldKeymap,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
+ const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),themeComp.of(t.themeExt||[]),spellComp.of(t.spellExt||[]),layoutComp.of(t.layoutExt||[]),spellMarks,grammarMarks,EditorView.contentAttributes.of({spellcheck:'false'}),history(),highlightActiveLine(),EditorView.editorAttributes.compute(['selection'],s=>s.selection.main.empty?{}:{class:'lm-selecting'}),EditorView.lineWrapping,search(),codeFolding({placeholderDOM:foldPlaceholder}),foldService.of((st,start)=>foldRange(t,st.doc,st.doc.lineAt(start).number-1)),keymap.of([...keyList,...foldKeymap,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
 }
 /** Move a selection or a whole task/heading branch without re-encoding Markdown. */
 export function moveBlock(t,dir:number){

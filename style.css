@@ -9,7 +9,7 @@ header,nav,footer,#strip,#tabs,.tab,#scale,#editTools,.panelTitle,.findBar{displ
 header,nav,footer{padding:8px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 footer{background:var(--lm-status-background)}
 header strong{margin-right:12px;font-size:18px;color:var(--accent)}
-header i{background:var(--btn);display:inline-grid;place-items:center;color:var(--lm-accent-text);font-style:normal;width:25px;height:25px;border-radius:8px}
+header i{background:#606873;display:inline-grid;place-items:center;font-style:normal;width:25px;height:25px;border-radius:8px;color:white}
 .spacer{flex:1}
 button,select,input{font:inherit;color:inherit}
 button,select{border:0;border-radius:6px;padding:6px 9px;background:transparent;cursor:pointer}
@@ -56,7 +56,7 @@ aside button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}
 .cm-editor .cm-line{padding-block:2px;overflow-wrap:anywhere}
 .cm-editor .cm-gutters{border:0;background:var(--lm-editor-background);color:var(--lm-editor-gutter);padding-left:8px}
 .cm-editor .cm-gutterElement{cursor:pointer;min-width:19px;text-align:center}
-.cm-editor .cm-activeLine{background:var(--lm-editor-activeLine)}
+.cm-editor:not(.lm-selecting) .cm-activeLine{background:var(--lm-editor-activeLine)}
 .cm-editor .cm-selectionBackground,.cm-editor.cm-focused .cm-selectionBackground,::selection{background:var(--lm-selection-background)!important}
 .cm-editor .cm-selectionBackground{color:var(--lm-selection-text)}
 .cm-editor .cm-cursor,.cm-editor .cm-dropCursor{border-left-color:var(--lm-editor-caret)}
@@ -290,6 +290,15 @@ button.lm-primary{background:var(--btn);color:var(--lm-accent-text)}
 .review-before{color:var(--mut);margin-bottom:7px}
 .review-after{border-left:3px solid var(--accent);margin-bottom:6px}
 .review-choice{color:var(--accent);border:1px solid var(--line)}
-#review progress{width:100%;accent-color:var(--accent)}
 .review-selects{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}
 .review-selects select{min-width:0;text-overflow:ellipsis}
+.cm-editor.lm-selecting .cm-activeLine{background:transparent}
+#aiStatus{font-size:13px;padding:4px 6px}
+#aiStatus.has-findings{color:var(--accent)}
+.tab:not(.active)[data-ai=busy] button:first-child::before{content:'… ';color:var(--accent)}
+.tab:not(.active)[data-ai=done] button:first-child::before{content:'✓ ';color:var(--accent)}
+.tab:not(.active):is([data-ai=failed],[data-ai=paused]) button:first-child::before{content:'! ';color:var(--accent)}
+.review-field input{width:100%;margin-top:4px;border:1px solid var(--line);border-radius:7px;padding:7px 9px;color:var(--ink);background:var(--bg);font:14px 'Segoe UI',sans-serif}
+.review-item .review-toggle{margin-top:10px;font-size:13px}
+.review-item summary{cursor:pointer}
+#review progress{width:100%;accent-color:var(--accent)}

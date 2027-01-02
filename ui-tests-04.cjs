@@ -37,12 +37,12 @@ async function run(folder,withAI){
   try{
     const p=await browser.newPage({viewport:{width:1150,height:760}})
     const errors=[]
-    p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+    p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
     p.setDefaultTimeout(25000)
     await p.exposeFunction('checkRussian',grammar)
     await p.addInitScript(()=>{
       window.calls=[]
-      const status={key:false,ready:false,busy:false,size:8782243456,bytes:0}
+      const status={ready:false,busy:false,size:8782243456,bytes:0}
       window.__TAURI_INTERNALS__={
         metadata:{currentWindow:{label:'main'}},transformCallback:()=>1,
         invoke:async(cmd,args)=>{
@@ -53,8 +53,15 @@ async function run(folder,withAI){
           if(cmd==='grammar')return window.checkRussian(args.text)
           if(cmd==='ai_status')return {...status}
           if(cmd==='ai_download')status.ready=true
-          if(cmd==='ai_key')status.key=!!args.key
-          if(cmd==='ai_local'||cmd==='ai_cloud')return window.edits
+          if(cmd==='ai_models')return {endpoint:args.endpoint,models:['example-a','example-b:free']}
+          if(cmd==='ai_credential')return args.endpoint
+          if(cmd==='ai_local'||cmd==='ai_cloud'){
+            args.progress.onmessage('thinking')
+            if(window.suspend)await new Promise(r=>window.finish=r)
+            if(window.failAt===window.calls.filter(x=>x.cmd==='ai_cloud').length)throw Error('Прервано')
+            args.progress.onmessage('writing')
+            return window.edits
+          }
           return null
         }
       }
@@ -85,16 +92,25 @@ async function run(folder,withAI){
     await p.locator('#reviewPrefs').click()
     assert.equal(await p.locator('#reviewBody input[type=password]').count(),Number(withAI))
     if(withAI){
+      await p.locator('#review details summary').click()
       await button('Скачать модель').click()
       await button('Удалить модель').waitFor()
+      await p.locator('#review details summary').click()
+      await p.getByLabel('Адрес API').fill('https://example.test/v1')
       await p.locator('#review input[type=password]').fill('fake-test-value')
-      await button('Сохранить ключ').click()
-      await button('Удалить ключ').waitFor()
+      await button('Подключить').click()
+      await button('Удалить подключение').waitFor()
       assert.equal(await p.evaluate(()=>JSON.stringify(localStorage).includes('fake-test-value')),false)
-      await p.getByLabel('Модель API').selectOption('pro')
+      await p.getByLabel('Модель API').selectOption('example-b:free')
+      await p.getByRole('combobox',{name:'Подключение'}).selectOption('new')
+      await p.getByLabel('Адрес API').fill('https://other.test/v1')
+      await p.getByPlaceholder('Идентификатор модели').fill('custom')
+      await button('Сохранить вручную').click()
+      await p.getByRole('combobox',{name:'Подключение'}).selectOption('1')
+      assert.equal(await p.getByLabel('Модель API').inputValue(),'example-b:free')
     }
     if(process.env.LEAFMARK_SHOTS)await p.locator('#review').screenshot({path:folder+'/prefs.png'})
-    await p.locator('#review input[type=checkbox]').uncheck()
+    await p.locator('#review input[type=checkbox]').first().uncheck()
     await escape()
     assert.ok(await p.locator('#settings').isVisible())
     await escape()
@@ -110,16 +126,23 @@ async function run(folder,withAI){
     if(withAI){
       await text('Приватный абзац.\n\nЭта штука очень хорошая.')
       await p.evaluate(()=>window.edits=[{before:'штука',after:'книга',why:'Точнее'},{before:'очень хорошая',after:'интересная',why:'Яснее'}])
+      const status=p.locator('#aiStatus')
+      const phase=async value=>p.waitForFunction(v=>window.__lm.M.cur.aiJob?.phase===v,value)
       await p.keyboard.press('F6')
-      await button('Применить').first().waitFor()
-      assert.equal(await count('ai_local'),1)
-      assert.equal(await count('ai_cloud'),0)
-      assert.equal(await p.evaluate(()=>window.calls.find(c=>c.cmd==='ai_local').args.text),'Эта штука очень хорошая.')
+      await phase('done')
+      assert.equal(await count('ai_local'),0)
+      assert.equal(await count('ai_cloud'),1)
+      const args=await p.evaluate(()=>window.calls.find(c=>c.cmd==='ai_cloud').args)
+      assert.equal(args.text,await result())
+      assert.equal(args.model,'example-b:free')
+      assert.equal(args.endpoint,'https://example.test/v1')
+      assert.equal(args.key,undefined)
+      await status.click()
       await button('Применить').first().click()
       await button('Применить').click()
       await escape()
       assert.equal(await result(),'Приватный абзац.\n\nЭта книга интересная.')
-      console.log('PASS GigaChat по запросу, правки со сдвигом')
+      console.log('PASS F6, выбранная модель, весь документ, правки со сдвигом')
       await p.evaluate(()=>{
         const t=window.__lm.M.cur.view
         const i=t.state.doc.toString().indexOf('книга')
@@ -128,12 +151,62 @@ async function run(folder,withAI){
       })
       await p.locator('#grammarStatus').click()
       await button('Проверить через API').click()
+      await phase('done')
+      await status.click()
       await p.getByText(/только вручную/).waitFor()
       assert.equal(await button('Применить').count(),0)
       assert.equal(await p.locator('#review img').count(),0)
-      const calls=await p.evaluate(()=>window.calls.filter(c=>c.cmd==='ai_cloud'))
-      assert.deepEqual(calls.map(c=>c.args),[{text:'книга',task:'smooth',custom:'',pro:true}])
-      console.log('PASS единственный запрос API, только выделение, без подмены текста')
+      assert.equal(await p.evaluate(()=>window.calls.filter(c=>c.cmd==='ai_cloud').at(-1).args.text),'книга')
+      await escape()
+      await p.locator('#grammarStatus').click()
+      await button('GigaChat · локально').click()
+      await phase('done')
+      assert.equal(await count('ai_local'),1)
+      assert.equal(await count('ai_cloud'),2)
+      console.log('PASS выделение, без подмены текста, отдельный запуск локальной модели')
+      const doc=process.env.LEAFMARK_SAMPLE?fs.readFileSync(process.env.LEAFMARK_SAMPLE,'utf8').replace(/\r\n?/g,'\n'):('Пример длинного текста. 🌿\n\n'.repeat(650))
+      await text(doc)
+      await p.evaluate(()=>{
+        window.suspend=true;window.failAt=4;window.edits=[]
+      })
+      await p.keyboard.press('F6')
+      await phase('thinking')
+      assert.match(await status.textContent(),/Думает 1\//)
+      await status.click()
+      await button('В фон').click()
+      await p.locator('#addTab').click()
+      await p.waitForFunction(()=>window.__lm.M.tabs.length===2)
+      await p.locator('.cm-content').last().focus()
+      await p.keyboard.insertText('Второй документ')
+      await p.evaluate(()=>{window.suspend=false;window.finish()})
+      await p.waitForFunction(()=>window.__lm.M.tabs[0].aiJob.phase==='failed')
+      assert.equal(await result(),'Второй документ')
+      assert.equal(await p.locator('#review').isVisible(),false)
+      await p.locator('.tab button').first().click()
+      await status.click()
+      await button('Продолжить').click()
+      await phase('done')
+      const chunks=await p.evaluate(()=>window.calls.filter(c=>c.cmd==='ai_cloud').slice(2).map(c=>c.args.text))
+      assert.ok(chunks.length>3&&chunks.every(x=>x.length<=4000))
+      assert.ok(chunks[1]===chunks[2])
+      chunks.splice(1,1)
+      assert.ok(chunks.join('')===doc)
+      assert.ok(await result()===doc)
+      console.log('PASS',doc.length,'символов,',chunks.length,'частей, фоновая проверка, ошибка и продолжение')
+      await p.evaluate(()=>{window.suspend=true;window.finish=undefined})
+      await p.keyboard.press('F6')
+      await phase('thinking')
+      const before=await count('ai_cloud')
+      await text('Другая редакция')
+      await p.evaluate(()=>{window.suspend=false;window.finish()})
+      await phase('stale')
+      assert.equal(await count('ai_cloud'),before)
+      if(process.env.LEAFMARK_SHOTS){
+        await text('# Проверка выделения\n\nПервая строка текста.\nВторая строка.\n\nПоследняя строка.')
+        await p.keyboard.press('Control+a')
+        await p.waitForTimeout(300)
+        await p.locator('.cm-editor').first().screenshot({path:folder+'/selection.png'})
+      }
     }
     assert.deepEqual(errors,[])
   }finally{await browser.close();server.close()}

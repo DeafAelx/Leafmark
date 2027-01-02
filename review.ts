@@ -1,7 +1,7 @@
 import {M, $, make, native, invoke, toast} from './editor'
 import {exclusionRanges} from './spell-core'
 import {markGrammar, replaceRange} from './engine'
-import {aiSettings, aiReview, aiButtons} from './ai-ui'
+import {aiSettings, aiReview, aiButtons, aiStatus, initAI} from './ai-ui'
 
 declare const __LEAF_AI__:boolean
 export const withAI=typeof __LEAF_AI__!=='undefined'&&__LEAF_AI__
@@ -33,6 +33,7 @@ export function page(title:string):HTMLElement{
 }
 
 export function reviewStatus(t:any){
+  if(withAI&&native)aiStatus(t)
   if(!native||M.cur!==t)return
   const b=$('#grammarStatus')
   b.hidden=t.read
@@ -209,7 +210,7 @@ export function preferences(){
 }
 export function runCheck(grammarOnly:boolean){
   if(M.cur.read)return toast('Для проверки перейдите в режим редактирования.')
-  if(withAI&&!grammarOnly)aiReview(M.cur,false)
+  if(withAI&&!grammarOnly)aiReview(M.cur,true)
   else grammarPage(M.cur)
 }
 export function reviewCommands():Command[]{
@@ -217,14 +218,15 @@ export function reviewCommands():Command[]{
   const list:Command[]=[]
   if(!M.cur.read){
     list.push(['Проверка текста · грамматика',withAI?'Shift+F6':'F6',()=>grammarPage(M.cur)])
-    if(withAI)list.push(['Улучшить текст · GigaChat','F6',()=>aiReview(M.cur,false)],
-      ['Проверить через API · PlusVibeAPI','',()=>aiReview(M.cur,true)])
+    if(withAI)list.push(['Проверить через API','F6',()=>aiReview(M.cur,true)],
+      ['Проверить локально · GigaChat','',()=>aiReview(M.cur,false)])
   }
   list.push([withAI?'Настройки ИИ и грамматики':'Настройки грамматики','',preferences])
   return list
 }
 export function initReview(){
   if(!native)return
+  if(withAI)initAI()
   $('#reviewClose').onclick=()=>$('#review').close()
   $('#review').addEventListener('close',()=>{if(!$('#review').open)$('#reviewBody').replaceChildren()})
   $('#reviewPrefs').textContent=withAI?'Грамматика и ИИ…':'Грамматика…'

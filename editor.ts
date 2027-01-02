@@ -64,7 +64,7 @@ export function split(other:any=null){
  if(M.panes.length===1){M.side=false;M.panes=[M.cur,right]}else M.panes[1-M.panes.indexOf(M.cur)]=right;layout(right);tools()
 }
 export function schedule(t:any){clearTimeout(t.timer);if(t.path&&dirty(t)&&!t.conflict&&!t.saving&&!t.error)t.timer=setTimeout(()=>save(t),M.committed.editor.autosaveDelayMs||1000)}
-export function changed(t:any,doc:boolean){if(!t.view)return;scheduleSession();if(doc){scheduleGrammar(t,true);trackEdit(t);t.text=fileText(t);t.error=null;t.revision++;sync(t);schedule(t);if(M.cur===t)outline();spellSchedule(t)}
+export function changed(t:any,doc:boolean){if(!t.view)return;scheduleSession();if(doc){trackEdit(t);t.text=fileText(t);t.error=null;t.revision++;t.spellIssues=[];t.spellActive=null;scheduleGrammar(t,true);sync(t);schedule(t);if(M.cur===t)outline();spellSchedule(t)}
  if(M.cur===t)stats()}
 export function create(path='',text='',id=++M.uid){
  const t:any={id,path,text,base:text,bom:text.startsWith('\uFEFF')?'\uFEFF':'',read:false,source:false,allowed:true,revision:0,render:0};M.tabs.push(t)
@@ -86,7 +86,7 @@ export async function open(mode='open'){
  M.opening=true;if(reload)prior.pane.inert=true;
  try{const result:any=await invoke('load',{tab:id,mode});if(!result)return;const [path,s,other]=result;
  if(!reload){const existing=M.tabs.find((t:any)=>t.id===other||(native&&t.path&&t.path.toLowerCase()===path.toLowerCase()));if(existing){show(existing);return}}
- if(reload){clearReview(prior);prior.view.destroy();prior.host.replaceChildren();Object.assign(prior,{text:s,base:s,bom:s.startsWith('\uFEFF')?'\uFEFF':'',conflict:false,error:null,read:false,source:false});prior.revision++;prior.render++;prior.host.hidden=false;prior.reader.hidden=true;prior.host.classList.remove('source');spellResetTab(prior);prior.docKey=null;prior.view=createEditor(prior,prior.host,s,changed);applyDocOverride(prior);layout(prior);spellSchedule(prior);return}
+ if(reload){clearReview(prior);prior.view.destroy();prior.host.replaceChildren();Object.assign(prior,{text:s,base:s,bom:s.startsWith('\uFEFF')?'\uFEFF':'',conflict:false,error:null,read:false,source:false});prior.revision++;reviewStatus(prior);prior.render++;prior.host.hidden=false;prior.reader.hidden=true;prior.host.classList.remove('source');spellResetTab(prior);prior.docKey=null;prior.view=createEditor(prior,prior.host,s,changed);applyDocOverride(prior);layout(prior);spellSchedule(prior);return}
  const t=create(path,s,id);bindFile(t);kept=true;applyDocOverride(t);const reuse=prior&&!prior.path&&!prior.text&&!prior.saving&&prior.revision===0;const idx=M.panes.indexOf(prior);if(reuse&&idx>=0){M.panes[idx]=t;dispose(prior)}show(t);spellSchedule(t)
  }catch(e){alert('Не удалось открыть файл: '+String(e))}finally{M.opening=false;if(reload)prior.pane.inert=false;if(!kept)invoke('forget',{tab:id}).catch(console.error)}
 }

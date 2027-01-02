@@ -42,7 +42,7 @@ pub fn ai_status(app: AppHandle) -> Result<serde_json::Value, String> {
         .unwrap_or_default();
     Ok(
         serde_json::json!({"ready":ready(&app),"busy":busy,"size":SIZE,
-        "bytes":if busy{BYTES.load(Relaxed)}else{partial},"key":crate::vault::read().ok().flatten().is_some()}),
+        "bytes":if busy{BYTES.load(Relaxed)}else{partial}}),
     )
 }
 #[tauri::command]

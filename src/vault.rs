@@ -3,14 +3,19 @@
 mod platform {
     use std::{io::Error, ptr};
     use windows_sys::Win32::Security::Credentials::*;
-    fn name() -> Vec<u16> {
-        "Leafmark/PlusVibeAPI\0".encode_utf16().collect()
+    fn name(endpoint: &str) -> Vec<u16> {
+        use sha2::{Digest, Sha256};
+        let id = Sha256::digest(endpoint.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        format!("Leafmark/API/{id}\0").encode_utf16().collect()
     }
-    pub fn read() -> Result<Option<String>, String> {
+    pub fn read(endpoint: &str) -> Result<Option<String>, String> {
         let mut p = ptr::null_mut();
         // CredReadW owns the allocation up to our CredFree call. Copy only its blob.
         unsafe {
-            if CredReadW(name().as_ptr(), CRED_TYPE_GENERIC, 0, &mut p) == 0 {
+            if CredReadW(name(endpoint).as_ptr(), CRED_TYPE_GENERIC, 0, &mut p) == 0 {
                 return if Error::last_os_error().raw_os_error() == Some(1168) {
                     Ok(None)
                 } else {
@@ -34,12 +39,12 @@ mod platform {
             Ok(value)
         }
     }
-    pub fn replace(key: &str) -> Result<(), String> {
-        let mut target = name();
+    pub fn replace(endpoint: &str, key: &str) -> Result<(), String> {
+        let mut target = name(endpoint);
         // The target name and key buffer live through the synchronous Win32 call.
         let ok = unsafe {
             if key.is_empty() {
-                if read()?.is_none() {
+                if read(endpoint)?.is_none() {
                     return Ok(());
                 }
                 CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0)
@@ -64,22 +69,18 @@ mod platform {
 }
 #[cfg(not(windows))]
 mod platform {
-    pub fn read() -> Result<Option<String>, String> {
+    pub fn read(_: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
-    pub fn replace(_: &str) -> Result<(), String> {
+    pub fn replace(_: &str, _: &str) -> Result<(), String> {
         Err("Хранилище ключей доступно в Windows".into())
     }
 }
-pub use platform::read;
-#[tauri::command]
-pub fn ai_key(key: String) -> Result<(), String> {
-    let s = key.trim();
-    if s.len() > 2048
-        || !s.bytes().all(|c| c.is_ascii_graphic())
-        || (!key.is_empty() && s.is_empty())
-    {
-        return Err("Проверьте формат ключа".into());
+pub use platform::{read, replace};
+pub fn validate(key: &str) -> Result<(), String> {
+    if key.len() > 2048 || !key.bytes().all(|c| c.is_ascii_graphic()) {
+        Err("Проверьте формат ключа".into())
+    } else {
+        Ok(())
     }
-    platform::replace(s)
 }

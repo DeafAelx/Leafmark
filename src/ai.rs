@@ -1,8 +1,10 @@
-use crate::{download, grammar, vault};
-use reqwest::{blocking::Client, redirect::Policy};
+use crate::{
+    download, grammar,
+    provider::{client, complete, valid_model, Provider},
+};
+use reqwest::blocking::Client;
 use serde_json::{json, Value};
 use std::{
-    io::Read,
     net::TcpListener,
     path::Path,
     process::{Child, Command, Stdio},
@@ -11,9 +13,7 @@ use std::{
 };
 use tauri::AppHandle;
 
-const CLOUD: &str = "https://plusvibeapi.ru/v1/chat/completions";
-const FLASH: &str = "deepseek-v4.1-flash";
-const PRO: &str = "deepseek/deepseek-v4-pro-0813";
+use tauri::ipc::Channel;
 
 struct Server {
     process: Child,
@@ -176,84 +176,24 @@ fn payload(
         return Err("Проверьте длину текста и указаний".into());
     }
     let mut body = json!({"model":model,"messages":[{"role":"system","content":prompt(task,custom)?},{"role":"user","content":text}],
-        "stream":false,"max_tokens":if cloud{4096}else{1500},"temperature":0.2,"response_format":{"type":"json_object"}});
+        "stream":true});
     if !cloud {
+        body["max_tokens"] = json!(2048);
+        body["temperature"] = json!(0.2);
+        body["response_format"] = json!({"type":"json_object"});
         body["response_format"]["schema"] = json!({"type":"object","properties":{"edits":{"type":"array","maxItems":8,
             "items":{"type":"object","properties":{"before":{"type":"string"},"after":{"type":"string"},"why":{"type":"string"}},
                 "required":["before","after","why"],"additionalProperties":false}}},"required":["edits"],"additionalProperties":false});
     }
     Ok(body)
 }
-fn client() -> Result<Client, String> {
-    Client::builder()
-        .no_proxy()
-        .redirect(Policy::none())
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(300))
-        .build()
-        .map_err(|_| "Не удалось подготовить запрос".into())
-}
-fn complete(client: &Client, url: &str, key: &str, body: Value) -> Result<Value, String> {
-    let response = client
-        .post(url)
-        .bearer_auth(key)
-        .json(&body)
-        .send()
-        .map_err(|e| {
-            if e.is_timeout() {
-                "Время ожидания истекло"
-            } else {
-                "Не удалось подключиться к модели"
-            }
-        })?;
-    if !response.status().is_success() {
-        return Err(match response.status().as_u16() {
-            401 | 403 => "Нет доступа. Проверьте ключ и разрешения.".into(),
-            402 => "Проверьте баланс PlusVibeAPI.".into(),
-            429 => "Достигнут лимит запросов. Повторите позже.".into(),
-            n => format!("Модель вернула HTTP {n}. Текст не изменён."),
-        });
-    }
-    let raw: Value = serde_json::from_reader(response.take(1_048_576))
-        .map_err(|_| "Некорректный ответ модели")?;
-    decode(&raw)
-}
-fn decode(raw: &Value) -> Result<Value, String> {
-    let choice = &raw["choices"][0];
-    if choice["finish_reason"] == "length" {
-        return Err("Ответ обрезан. Выделите более короткий текст.".into());
-    }
-    let s = choice["message"]["content"].as_str().unwrap_or("").trim();
-    let s = s
-        .strip_prefix("```json")
-        .unwrap_or(s)
-        .trim_end_matches("```")
-        .trim();
-    serde_json::from_str::<Value>(s)
-        .ok()
-        .filter(|v| {
-            v["edits"].as_array().is_some_and(|a| {
-                a.len() <= 16
-                    && a.iter()
-                        .all(|e| ["before", "after", "why"].iter().all(|k| e[*k].is_string()))
-            })
-        })
-        .map(|mut v| {
-            let entries = v["edits"].as_array_mut().unwrap();
-            entries.retain(|e| {
-                e["before"] != e["after"] && !e["before"].as_str().unwrap_or("").trim().is_empty()
-            });
-            v["edits"].take()
-        })
-        .ok_or_else(|| "Модель вернула неожиданный формат. Попробуйте меньший фрагмент.".into())
-}
-
 #[tauri::command]
 pub async fn ai_local(
     app: AppHandle,
     text: String,
     task: String,
     custom: String,
+    progress: Channel<String>,
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let body = payload(&text, &task, &custom, "gigachat", false)?;
@@ -270,6 +210,7 @@ pub async fn ai_local(
             }
         }
         if guard.is_none() {
+            let _ = progress.send("loading".into());
             *guard = Some(start(
                 &grammar::root()?.join("llama/llama-server.exe"),
                 &download::path(&app)?,
@@ -278,10 +219,13 @@ pub async fn ai_local(
         }
         let s = guard.as_ref().unwrap();
         complete(
-            &client,
-            &format!("{}/v1/chat/completions", s.address),
-            &s.token,
+            client
+                .post(format!("{}/v1/chat/completions", s.address))
+                .bearer_auth(&s.token),
             body,
+            &|phase| {
+                let _ = progress.send(phase.to_owned());
+            },
         )
     })
     .await
@@ -289,16 +233,51 @@ pub async fn ai_local(
 }
 
 #[tauri::command]
+pub async fn ai_models(
+    endpoint: String,
+    protocol: String,
+    key: Option<String>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Provider::new(&endpoint, &protocol)?.models(key.as_deref())
+    })
+    .await
+    .map_err(|_| "Ошибка получения моделей")?
+}
+
+#[tauri::command]
+pub fn ai_credential(
+    endpoint: String,
+    protocol: String,
+    key: Option<String>,
+) -> Result<String, String> {
+    let provider = Provider::new(&endpoint, &protocol)?;
+    if let Some(secret) = key {
+        provider.save(&secret)?
+    }
+    Ok(provider.endpoint)
+}
+
+#[tauri::command]
 pub async fn ai_cloud(
     text: String,
     task: String,
     custom: String,
-    pro: bool,
+    endpoint: String,
+    protocol: String,
+    model: String,
+    stream: bool,
+    progress: Channel<String>,
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let body = payload(&text, &task, &custom, if pro { PRO } else { FLASH }, true)?;
-        let key = vault::read()?.ok_or("Укажите ключ PlusVibeAPI в настройках ИИ.")?;
-        complete(&client()?, CLOUD, &key, body)
+        if !valid_model(&model) {
+            return Err("Выберите модель API".into());
+        }
+        let mut body = payload(&text, &task, &custom, &model, true)?;
+        body["stream"] = json!(stream);
+        Provider::new(&endpoint, &protocol)?.review(body, &|phase| {
+            let _ = progress.send(phase.to_owned());
+        })
     })
     .await
     .map_err(|_| "Ошибка API")?
@@ -309,26 +288,11 @@ mod tests {
     use super::*;
     #[test]
     fn only_selected_text() {
-        let v = payload("Строка", "smooth", "", FLASH, true).unwrap();
+        let v = payload("Строка", "smooth", "", "model", true).unwrap();
         assert_eq!(v["messages"][1]["content"], "Строка");
         assert!(v["response_format"].get("schema").is_none());
         assert!(payload(&"я".repeat(6001), "smooth", "", "gigachat", false).is_err());
     }
-    #[test]
-    fn reject_bad_output() {
-        let response = |s: &str| json!({"choices":[{"message":{"content":s}}]});
-        assert_eq!(decode(&response(r#"{"edits":[]}"#)).unwrap(), json!([]));
-        assert!(decode(&response(r#"{"edits":[{}]}"#)).is_err());
-        assert!(decode(&response("Текст изменён")).is_err());
-        assert_eq!(
-            decode(&response(
-                r#"{"edits":[{"before":"парк","after":"парк","why":"Опечатка"}]}"#
-            ))
-            .unwrap(),
-            json!([])
-        );
-    }
-
     #[test]
     #[ignore = "Requires LLAMA_SERVER and GIGACHAT_GGUF"]
     fn real_russian_review() {
@@ -344,7 +308,7 @@ mod tests {
             ("logic","Вчера я купил компьютер. Через три дня после покупки я вернул его. Сегодня мне уже вернули деньги."),
             ("correct","Сегодня мы пошли в парк.") ] {
             let body=payload(text,task,"","gigachat",false).unwrap();
-            let edits=complete(&client,&format!("{}/v1/chat/completions",server.address),&server.token,body).unwrap();
+            let edits=complete(client.post(format!("{}/v1/chat/completions",server.address)).bearer_auth(&server.token),body,&|_|{}).unwrap();
             println!("{task} {edits}");
         }
     }

@@ -70,7 +70,7 @@ def package(args):
     args.output.mkdir(parents=True,exist_ok=True)
     archive=args.output/(label+"-Windows-x64.zip")
     exe=args.exe.read_bytes()
-    if VERSION.encode("utf-16le") not in exe or (b"plusvibeapi.ru" in exe)!=ai:
+    if VERSION.encode("utf-16le") not in exe or (b"ai_cloud" in exe)!=ai:
         raise ValueError("Wrong executable version or edition")
     with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
         app=Path(tmp)/label
@@ -97,10 +97,12 @@ Shift+F6 — проверить грамматику. Ctrl+Z в редактор
 
 """
         if ai:
-            help_text+="""Настройки → Грамматика и ИИ → Скачать модель. Для GigaChat Q6 нужно 8,8 ГБ.
-После загрузки выделите фрагмент и нажмите F6. Без выделения проверяется текущий абзац.
-Для PlusVibeAPI сохраните ключ в том же окне. Только команда «Проверить через API»
-отправляет фрагмент и дополнительные указания во внешний сервис за плату, без подтверждения.
+            help_text+="""Настройки → Грамматика и ИИ → укажите адрес API и ключ, нажмите «Подключить» и выберите модель.
+F6 отправляет выделение или весь документ и указания в выбранный API без подтверждения.
+Длинный текст проверяется частями. Провайдер может брать плату за каждый запрос.
+Результаты и возобновление проверки доступны по кнопке «ИИ» внизу вкладки.
+Для локальной проверки разверните «Локальная проверка» в настройках и скачайте GigaChat Q6 (8,8 ГБ).
+Запуск с компьютера — «Проверка текста» → «GigaChat · локально».
 Правки применяются вручную. Модель может ошибаться.
 """
         (app/"Запуск.txt").write_text(help_text,encoding="utf-8-sig",newline="\r\n")
