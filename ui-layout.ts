@@ -110,7 +110,7 @@ function renderReadPages(t:any,cfg:LayoutConfig,m:any){
  // Измеряем в текущем потоке (ширина колонки = contentW*scale)
  const colW=m.contentW*m.scale
  const prevWidth=root.style.width
- for(const b of blocks){b.style.width=colW+'px';b.style.fontSize=(16*m.scale)+'px'}
+ for(const b of blocks){b.style.width=colW+'px';b.style.fontSize=(18*m.scale)+'px'}
  const heights=blocks.map(b=>b.getBoundingClientRect().height||24)
  const availH=m.contentH*m.scale
  const sheets:HTMLElement[]=[]
@@ -185,8 +185,11 @@ export function watchPanes(){
  if(ro){try{ro.disconnect()}catch{/* ignore */}}
  if(typeof ResizeObserver==='undefined')return
  let raf=0
- ro=new ResizeObserver(()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;recomputeLayouts()})})
- for(const t of M.tabs)try{ro.observe(t.pane)}catch{/* ignore */}
+ ro=new ResizeObserver(()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;recomputeLayouts()
+  document.getElementById('side')?.setAttribute('aria-expanded',String(M.side&&!!document.querySelector('aside')?.getClientRects().length))})})
+ // Tabs open and close after boot. Observe their persistent container.
+ // layout() also recalculates both panes immediately on split/join.
+ ro.observe(M.work)
 }
 
 export {themeDef,resolvedById}

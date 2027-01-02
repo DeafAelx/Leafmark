@@ -1,7 +1,8 @@
+import {icon} from './icons'
 import {M, $, make, native, invoke, toast} from './editor'
 import {exclusionRanges} from './spell-core'
-import {markGrammar, replaceRange} from './engine'
-import {aiSettings, aiReview, aiButtons, aiStatus, initAI} from './ai-ui'
+import {markGrammar, markSuggestion, replaceRange} from './engine'
+import {aiSettings, aiReview, renderAI, aiStatus, initAI} from './ai-ui'
 
 declare const __LEAF_AI__:boolean
 export const withAI=typeof __LEAF_AI__!=='undefined'&&__LEAF_AI__
@@ -35,10 +36,11 @@ export function page(title:string):HTMLElement{
 export function reviewStatus(t:any){
   if(withAI&&native)aiStatus(t)
   if(!native||M.cur!==t)return
+  refreshInspector(t,'grammar')
   const b=$('#grammarStatus')
   b.hidden=t.read
   const count=t.findings?.length||0
-  b.textContent=t.checkError?'Грамматика ⚠':t.checking?'Грамматика…':count?'Грамматика · '+count:'Проверка текста'
+  b.textContent=t.checkError?'Грамматика ⚠':t.checking?'Грамматика…':count?'Грамматика · '+count:'Грамматика'
   b.title=t.checkError||'Грамматика и подсказки'
   b.classList.toggle('has-findings',count>0)
 }
@@ -133,7 +135,7 @@ export function reviewContext(t:any,event:MouseEvent){
   if(!item)return
   event.preventDefault()
   event.stopPropagation()
-  grammarPage(t,item)
+  grammarItems(t,page('Грамматика'),item)
 }
 
 export function applyOne(t:any,version:number,from:number,before:string,after:string){
@@ -144,52 +146,113 @@ export function applyOne(t:any,version:number,from:number,before:string,after:st
   return replaceRange(t,from,from+before.length,after)
 }
 
-async function grammarPage(t:any,only?:Finding){
-  const body=page(only?'Грамматика':'Проверка текста')
-  const version=t.revision
-  if(!only){
-    if(withAI)aiButtons(body,t)
-    const bar=make('div',body,'review-row')
-    make('strong',bar,'','Русский · LanguageTool')
-    action(bar,'Настройки',preferences)
-    if(t.checkedRevision!==version||t.checkError){
-      const loading=info(body,'Проверяем грамматику на этом устройстве…')
-      await check(t)
-      if(!body.isConnected||t.revision!==version)return
-      loading.remove()
-    }
-    if(t.checkError){
-      info(body,t.checkError)
-      action(body,'Повторить',()=>grammarPage(t))
-      return
-    }
-    if(!t.findings?.length)info(body,'Замечаний по грамматике нет.')
+type Panel='ai'|'grammar'
+let panel:Panel=withAI?'ai':'grammar'
+let shown:any
+let pending=false
+
+// After an editor update we can safely dispatch highlight effects. Combine
+// bursts of grammar/AI status updates and always render the active file.
+export function refreshInspector(t:any,source?:Panel){
+ if(!native||M.cur!==t)return
+ const dock=$('#inspector')
+ $('#checkText').hidden=t.read
+ if(t.read&&!dock.hidden)closeInspector()
+ if(dock.hidden||(shown===t&&source&&source!==panel)||pending)return
+ pending=true
+ queueMicrotask(()=>{
+  pending=false
+  if(dock.hidden||M.cur.read)return
+  const t=M.cur
+  const body=$('#inspectContent'),foot=$('#inspectFoot')
+  const same=shown===t&&dock.dataset.page===panel
+  const scroll=same?body.scrollTop:0
+  if(shown&&shown!==t&&M.tabs.includes(shown))markSuggestion(shown.view)
+  shown=t
+  dock.dataset.page=panel
+  body.replaceChildren();foot.replaceChildren()
+  $('#aiTab').setAttribute('aria-pressed',String(panel==='ai'))
+  $('#grammarTab').setAttribute('aria-pressed',String(panel==='grammar'))
+  if(withAI){
+   const count=t.aiJob?.edits.filter((e:any)=>!e.done).length
+   $('#aiTab span').textContent=count||''
   }
-  for(const issue of only?[only]:t.findings){
-    const row=make('div',body,'review-item')
-    const before=t.view.state.sliceDoc(issue.from,issue.to)
-    make('strong',row,'',before)
-    info(row,issue.message)
-    const bar=make('div',row,'review-row')
-    for(const choice of issue.options){
-      action(bar,choice||'Удалить',()=>{
-        if(applyOne(t,version,issue.from,before,choice)){
-          $('#review').close();t.view.focus()
-        }
-      },'review-choice')
-    }
-    action(bar,'К тексту',()=>{
-      $('#review').close()
-      if(t.revision===version)t.view.dispatch({selection:{anchor:issue.from,head:issue.to},scrollIntoView:true})
-      t.view.focus()
-    })
-    action(bar,'Пропустить',()=>{
-      t.findings=t.findings.filter((f:Finding)=>f!==issue)
-      markGrammar(t.view,t.findings);reviewStatus(t);row.remove()
-      if(only||!t.findings.length)$('#review').close()
-    })
+  if(withAI&&panel==='ai')renderAI(t,body,foot)
+  else{
+   markSuggestion(t.view)
+   renderGrammar(t,body,foot)
   }
+  body.scrollTop=scroll
+ })
 }
+function closeInspector(){
+ $('#inspector').hidden=true
+ $('#checkText').setAttribute('aria-expanded','false')
+ if(shown&&M.tabs.includes(shown))markSuggestion(shown.view)
+ shown=undefined
+}
+export function openInspector(which:Panel=panel){
+ if(!native||M.cur.read)return
+ panel=which
+ $('#inspector').hidden=false
+ $('#checkText').setAttribute('aria-expanded','true')
+ refreshInspector(M.cur)
+ if(panel==='grammar'&&!M.cur.checking&&M.cur.checkedRevision!==M.cur.revision)check(M.cur)
+}
+export function scopeLine(parent:HTMLElement,label:string,done:boolean,navigate?:(direction:number)=>void){
+ const row=make('div',parent,'scopeLine')
+ row.append(icon(done?'circle-check':'file-text'))
+ make('span',row,'',label).setAttribute('role','status')
+ if(navigate)for(const d of [-1,1]){
+  const b=action(row,'',()=>navigate(d))
+  b.title=d<0?'Предыдущее замечание':'Следующее замечание'
+  b.setAttribute('aria-label',b.title)
+  b.append(icon(d<0?'chevron-up':'chevron-down'))
+ }
+ return row
+}
+function grammarItems(t:any,body:HTMLElement,only?:Finding){
+ const version=t.revision
+ for(const issue of only?[only]:t.findings||[]){
+  const row=make('div',body,'review-item')
+  const before=t.view.state.sliceDoc(issue.from,issue.to)
+  make('strong',row,'',before)
+  info(row,issue.message)
+  const bar=make('div',row,'review-row')
+  for(const choice of issue.options){
+   action(bar,choice||'Удалить',()=>{
+    if(applyOne(t,version,issue.from,before,choice)){
+     if(only)$('#review').close()
+     t.view.focus()
+    }
+   },'review-choice')
+  }
+  action(bar,'К тексту',()=>{
+   if(only)$('#review').close()
+   if(t.revision===version)t.view.dispatch({selection:{anchor:issue.from,head:issue.to},scrollIntoView:true})
+   t.view.focus()
+  })
+  action(bar,'Пропустить',()=>{
+   t.findings=t.findings.filter((f:Finding)=>f!==issue)
+   markGrammar(t.view,t.findings);reviewStatus(t)
+   if(only)$('#review').close()
+  })
+ }
+}
+function renderGrammar(t:any,body:HTMLElement,foot:HTMLElement){
+ const checked=t.checkedRevision===t.revision
+ const label=t.checking?'Проверяем грамматику…':t.checkError?'Ошибка проверки':checked?'Весь документ проверен':'Текст ещё не проверен'
+ scopeLine(body,label,checked&&!t.checkError)
+ if(t.checkError)info(body,t.checkError)
+ else if(checked&&!t.findings?.length)info(body,'Замечаний по грамматике нет.')
+ else if(!checked&&!t.checking)info(body,'LanguageTool проверяет русский текст на этом устройстве.')
+ grammarItems(t,body)
+ const run=action(foot,checked?'Проверить снова':'Проверить грамматику',()=>check(t),'runCheck')
+ run.disabled=t.checking
+ run.prepend(icon('refresh-cw'))
+ make('kbd',run,'',withAI?'Shift+F6':'F6')
+}
+
 export function preferences(){
   const body=page(withAI?'Грамматика и ИИ':'Грамматика')
   const line=make('label',body,'review-toggle')
@@ -211,13 +274,13 @@ export function preferences(){
 export function runCheck(grammarOnly:boolean){
   if(M.cur.read)return toast('Для проверки перейдите в режим редактирования.')
   if(withAI&&!grammarOnly)aiReview(M.cur,true)
-  else grammarPage(M.cur)
+  else openInspector('grammar')
 }
 export function reviewCommands():Command[]{
   if(!native)return []
   const list:Command[]=[]
   if(!M.cur.read){
-    list.push(['Проверка текста · грамматика',withAI?'Shift+F6':'F6',()=>grammarPage(M.cur)])
+    list.push(['Проверка текста · грамматика',withAI?'Shift+F6':'F6',()=>openInspector('grammar')])
     if(withAI)list.push(['Проверить через API','F6',()=>aiReview(M.cur,true)],
       ['Проверить локально · GigaChat','',()=>aiReview(M.cur,false)])
   }
@@ -226,12 +289,20 @@ export function reviewCommands():Command[]{
 }
 export function initReview(){
   if(!native)return
-  if(withAI)initAI()
+  if(withAI){initAI();$('#aiTab').hidden=false}
+  $('#checkText').onclick=()=>$('#inspector').hidden?openInspector():closeInspector()
+  $('#aiTab').onclick=()=>openInspector('ai')
+  $('#grammarTab').onclick=()=>openInspector('grammar')
+  $('#closeInspector').onclick=closeInspector
+  $('#inspectSettings').onclick=preferences
+  document.addEventListener('keydown',e=>{
+   if(!document.body.classList.contains('lm-focus')&&e.key==='Escape'&&!e.defaultPrevented&&!$('dialog[open]')&&!$('#inspector').hidden)closeInspector()
+  })
   $('#reviewClose').onclick=()=>$('#review').close()
   $('#review').addEventListener('close',()=>{if(!$('#review').open)$('#reviewBody').replaceChildren()})
   $('#reviewPrefs').textContent=withAI?'Грамматика и ИИ…':'Грамматика…'
   $('#reviewPrefs').hidden=false
   $('#reviewPrefs').onclick=preferences
-  $('#grammarStatus').onclick=()=>grammarPage(M.cur)
+  $('#grammarStatus').onclick=()=>openInspector('grammar')
   reviewStatus(M.cur)
 }

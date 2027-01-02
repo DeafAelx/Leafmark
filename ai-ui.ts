@@ -1,6 +1,8 @@
+import {icon} from './icons'
+import {markSuggestion} from './engine'
 import {Channel} from '@tauri-apps/api/core'
 import {M, $, make, invoke, toast} from './editor'
-import {action, applyOne, info, page, preferences} from './review'
+import {action, applyOne, info, openInspector, preferences, refreshInspector, scopeLine} from './review'
 import {exclusionRanges} from './spell-core'
 
 type Edit={before:string;after:string;why:string}
@@ -200,7 +202,7 @@ type Job={
   revision:number;scope:string;size:number;profile?:Profile;task:string;custom:string
   parts:Part[];index:number;phase:string;error:string;pause:boolean;applying:boolean
   edits:Suggestion[];skip:ReturnType<typeof exclusionRanges>
-  panel?:HTMLElement
+  active?:number
 }
 const phases:Record<string,string>={
   preparing:'Подготовка',loading:'Загружает модель',waiting:'Ждёт ответа',thinking:'Думает',
@@ -245,7 +247,7 @@ function current(t:any,j:Job){
 export function aiStatus(t:any){
   const j:Job|undefined=t.aiJob
   if(j&&!j.applying&&j.revision!==t.revision&&j.phase!=='stale'){
-    j.phase='stale';j.parts=[];j.edits=[];j.skip=[];j.error='';j.panel=undefined
+    j.phase='stale';j.parts=[];j.edits=[];j.skip=[];j.error='';refreshInspector(t,'ai')
   }
   if(j)t.tab.dataset.ai=running(j)?'busy':j.phase
   else delete t.tab.dataset.ai
@@ -253,103 +255,132 @@ export function aiStatus(t:any){
   if(!status||M.cur!==t)return
   status.hidden=t.read
   status.textContent=j?'ИИ · '+summary(j):'ИИ · Ожидает'
+  status.prepend(icon('sparkles'))
   status.title=j?(j.profile?.model||'GigaChat')+' · '+j.scope+' · '+(j.error||summary(j)):'Настроить ИИ. F6 — проверка через API'
   status.classList.toggle('has-findings',!!j&&j.phase!=='stale'&&(running(j)||j.phase==='failed'||remaining(j).length>0))
 }
 export function initAI(){
   const button=make('button',$('#statusBar'))
   button.id='aiStatus'
-  button.onclick=()=>M.cur.aiJob?details(M.cur):preferences()
+  button.onclick=()=>openInspector('ai')
   $('#grammarStatus').after(button)
 }
 function update(t:any,j:Job){
-  aiStatus(t)
-  if(j.panel?.isConnected&&$('#review').open)render(t,j,j.panel)
-  else j.panel=undefined
+ if(t.aiJob!==j)return
+ aiStatus(t)
+ refreshInspector(t,'ai')
 }
-export function aiButtons(body:HTMLElement,t:any){
-  const s=scope(t)
-  const block=make('div',body,'review-intro')
-  make('strong',block,'',s.scope+' · '+(s.to-s.from).toLocaleString('ru-RU')+' симв.')
-  const bar=make('div',block,'review-row')
-  const j:Job|undefined=t.aiJob
-  if(j&&j.phase!=='stale')action(bar,'ИИ · '+summary(j),()=>details(t),'review-choice')
-  if(!j||!running(j)){
-    action(bar,'Проверить через API',()=>aiReview(t,true),'lm-primary').title='F6'
-    action(bar,'GigaChat · локально',()=>aiReview(t,false))
-    const p=profiles()[0]
-    info(block,p?.model?'F6 · '+p.model+' · '+p.endpoint+'. Запросы могут быть платными.':'Для F6 выберите сервер и модель в настройках.')
+
+// Accepted edits move subsequent quotes. Ambiguous or overlapping locations
+// must never be highlighted as an exact match or applied automatically.
+function location(t:any,j:Job,e:Suggestion){
+ if(e.manual||!current(t,j))return
+ let from=e.start
+ for(const a of j.edits){
+  if(a.done!=='accepted')continue
+  if(a.start<e.end&&e.start<a.end)return
+  if(a.end<=e.start)from+=a.after.length-a.before.length
+ }
+ const to=from+e.before.length
+ if(t.view.state.sliceDoc(from,to)===e.before)return {from,to}
+}
+function category(task:string,e:Suggestion){
+ if(task==='logic')return ['lightbulb','Логика']
+ if(task==='correct')return ['spell-check','Исправление']
+ if(task==='short')return ['scissors','Краткость']
+ if(e.after&&e.before.startsWith(e.after+' ')&&!e.before.slice(e.after.length+1).includes(' '))return ['scissors','Лишнее слово']
+ return e.after?['feather','Стиль']:['lightbulb','Ясность']
+}
+export function renderAI(t:any,body:HTMLElement,foot:HTMLElement){
+ const j:Job|undefined=t.aiJob
+ markSuggestion(t.view)
+ if(!j||!running(j)){
+  const p=profiles()[0]
+  const button=action(foot,j?.phase==='done'&&j.profile?'Проверить снова через API':'Проверить через API',()=>aiReview(t,true),'runCheck')
+  button.title=p?.model?p.model+' · '+p.endpoint:'Выбрать сервер и модель'
+  button.prepend(icon('refresh-cw'))
+  make('kbd',button,'','F6').setAttribute('aria-hidden','true')
+  action(foot,'GigaChat · локально',()=>aiReview(t,false),'localRun')
+ }
+ if(!j||j.phase==='stale'){
+  const p=profiles()[0]
+  scopeLine(body,j?'Текст изменился':'Проверка по запросу',false)
+  info(body,'Выделите фрагмент для проверки или оставьте курсор в тексте, чтобы проверить весь документ.')
+  if(p?.model)info(body,'При проверке через API текст будет отправлен на '+p.endpoint+' · '+p.model+'. Запросы могут быть платными.')
+  else info(body,'Подключите API и выберите модель в настройках.')
+  action(body,'Настройки ИИ',preferences,'review-choice')
+  return
+ }
+ const model=(j.profile?.model||'GigaChat · локально')+' · '+j.scope+' · '+j.size.toLocaleString('ru-RU')+' симв.'
+ if(running(j)){
+  scopeLine(body,summary(j),false)
+  const progress=make('progress',body)
+  progress.max=j.parts.length;progress.value=j.index
+  info(body,model)
+  if(j.parts.length>j.index+1){
+   action(foot,j.pause?'Отменить паузу':'Пауза после части',()=>{j.pause=!j.pause;update(t,j)},'runCheck')
+   if(j.pause)info(body,'Проверка остановится после текущего запроса.')
   }
-}
-function details(t:any){
-  const j:Job=t.aiJob
-  if(!j)return
-  const body=j.panel=page('Проверка ИИ')
-  render(t,j,body)
-}
-function render(t:any,j:Job,body:HTMLElement){
-  const status=document.createElement('div')
-  const bar=make('div',status,'review-row')
-  make('strong',bar,'',summary(j))
-  info(status,(j.profile?.model||'GigaChat · локально')+' · '+j.scope+' · '+j.size.toLocaleString('ru-RU')+' симв.')
-  if(j.profile)info(status,j.profile.endpoint)
-  const background=()=>{$('#review').close();t.view.focus()}
-  if(j.phase==='stale'){
-    info(status,'Текст изменён. Запустите новую проверку, чтобы получить актуальные правки.')
-    action(status,'К проверке',()=>$('#grammarStatus').click())
-  }else if(running(j)){
-    const progress=make('progress',status)
-    progress.max=j.parts.length;progress.value=j.index
-    if(j.parts.length>j.index+1){
-      action(bar,j.pause?'Отменить паузу':'Пауза после части',()=>{j.pause=!j.pause;update(t,j)})
-      if(j.pause)info(status,'Проверка остановится после текущего запроса.')
+  action(foot,'В фон',()=>$('#closeInspector').click())
+  return
+ }
+ const edits=remaining(j)
+ const cards:HTMLElement[]=[]
+ function select(index:number,scroll:boolean){
+  j.active=index
+  const edit=edits[index]
+  markSuggestion(t.view,edit&&location(t,j!,edit),scroll)
+  cards.forEach((card,i)=>{
+   const active=index===i
+   card.classList.toggle('active',active)
+   card.querySelector('button')!.setAttribute('aria-expanded',String(active))
+  })
+  if(scroll)cards[index]?.scrollIntoView({block:'nearest'})
+ }
+ const done=j.phase==='done'
+ const label=done?j.scope+' проверен':summary(j)
+ const row=scopeLine(body,label,done,edits.length?d=>select(((j.active??0)+d+edits.length)%edits.length,true):undefined)
+ row.title=model+(j.profile?' · '+j.profile.endpoint:'')
+ if(j.error)info(body,j.error)
+ if(j.index<j.parts.length){
+  const actions=make('div',body,'review-row')
+  action(actions,'Продолжить',()=>run(t,j),'lm-primary')
+  const part=j.parts[j.index]
+  if(part.text.length>500)action(actions,'Разбить и продолжить',()=>{
+   j.parts.splice(j.index,1,...split(part,Math.ceil(part.text.length/2)))
+   run(t,j)
+  })
+  action(actions,'Настройки ИИ',preferences)
+  info(body,'Проверено частей — '+j.index+'. Продолжение использует исходные сервер и модель.')
+ }else if(!edits.length)info(body,j.edits.length?'Все предложения рассмотрены.':'Модель не предложила правок.')
+ if(j.task==='logic')info(body,'Сверьте выводы с документом. Модель может пропускать противоречия между разными частями текста.')
+ edits.forEach((e,i)=>{
+  const card=make('div',body,'suggestion')
+  cards.push(card)
+  const [symbol,name]=category(j.task,e)
+  const header=action(card,'',()=>select(j.active===i?-1:i,true),'cardHead')
+  header.append(icon(symbol),document.createTextNode(name),icon('chevron-down'))
+  const diff=make('div',card,'diff')
+  diff.onclick=()=>select(i,true)
+  make('del',diff,'',e.before)
+  if(e.after)make('ins',diff,'',e.after)
+  const details=make('div',card,'explanation')
+  info(details,e.why)
+  const range=location(t,j,e)
+  if(e.after&&!range)info(details,'Нет однозначной цитаты без защищённой разметки. Правка доступна только вручную.')
+  const buttons=make('div',details,'review-row')
+  if(e.after&&range)action(buttons,'Применить',()=>{
+   j.applying=true
+   try{
+    if(applyOne(t,j.revision,range.from,e.before,e.after)){
+     e.done='accepted';j.revision=t.revision
     }
-    action(bar,'В фон',background,'lm-primary')
-    info(status,'Можно закрыть окно и редактировать другие документы. Статус и результат доступны внизу этой вкладки.')
-  }else{
-    if(j.error)info(status,j.error)
-    if(j.index<j.parts.length){
-      const actions=make('div',status,'review-row')
-      action(actions,'Продолжить',()=>{background();run(t,j)},'lm-primary')
-      const part=j.parts[j.index]
-      if(part.text.length>500)action(actions,'Разбить и продолжить',()=>{
-        j.parts.splice(j.index,1,...split(part,Math.ceil(part.text.length/2)))
-        background();run(t,j)
-      })
-      action(actions,'Настройки ИИ',preferences)
-      info(status,'Проверено частей — '+j.index+'. Продолжение использует исходные сервер и модель.')
-    }else{
-      action(bar,'К тексту',background)
-      if(!j.edits.length)info(status,'Модель не предложила правок.')
-      else if(!remaining(j).length)info(status,'Все предложения рассмотрены.')
-    }
-    if(j.task==='logic')info(status,'Сверьте выводы с документом. Модель может пропускать противоречия между разными частями текста.')
-    for(const e of remaining(j))suggestion(status,t,j,e)
-  }
-  body.replaceChildren(status)
-}
-function suggestion(parent:HTMLElement,t:any,j:Job,e:Suggestion){
-  const item=make('div',parent,'review-item')
-  make('div',item,'review-before',e.before)
-  if(e.after)make('div',item,'review-after',e.after)
-  info(item,e.why)
-  const actions=make('div',item,'review-row')
-  const accepted=j.edits.filter(x=>x.done==='accepted')
-  if(e.after){
-    if(e.manual||accepted.some(a=>a.start<e.end&&e.start<a.end)){
-      info(item,'Нет однозначной цитаты без защищённой разметки. Правка доступна только вручную.')
-    }else action(actions,'Применить',()=>{
-      const shift=accepted.reduce((n,a)=>n+(a.end<=e.start?a.after.length-a.before.length:0),0)
-      j.applying=true
-      try{
-        if(applyOne(t,j.revision,e.start+shift,e.before,e.after)){
-          e.done='accepted';j.revision=t.revision
-        }
-      }finally{j.applying=false}
-      update(t,j)
-    },'lm-primary')
-  }
-  action(actions,'Пропустить',()=>{e.done='skipped';update(t,j)})
+   }finally{j.applying=false}
+   update(t,j)
+  },'lm-primary').prepend(icon('check'))
+  action(buttons,'Пропустить',()=>{e.done='skipped';update(t,j)})
+ })
+ select(Math.min(j.active??0,edits.length-1),false)
 }
 async function run(t:any,j:Job){
   if(!current(t,j))return
@@ -392,12 +423,12 @@ async function run(t:any,j:Job){
   finally{
     if(t.aiJob===j&&M.tabs.includes(t)){
       update(t,j)
-      if(current(t,j)&&!j.panel)toast(t.label.textContent+' · ИИ · '+summary(j))
+      if(current(t,j)&&(M.cur!==t||$('#inspector').hidden))toast(t.label.textContent+' · ИИ · '+summary(j))
     }
   }
 }
 export function aiReview(t:any,cloud:boolean){
-  if(t.aiJob&&running(t.aiJob))return details(t)
+  if(t.aiJob&&running(t.aiJob))return openInspector('ai')
   const profile=cloud?profiles()[0]:undefined
   if(cloud&&!profile?.model){preferences();toast('Подключите API и выберите модель.');return}
   const {from,to,scope:label}=scope(t)
@@ -409,6 +440,6 @@ export function aiReview(t:any,cloud:boolean){
   t.aiJob=j
   if($('#review').open)$('#review').close()
   t.view.focus()
-  toast('Проверка в фоне · '+label+' · '+(profile?.model||'GigaChat'))
+  openInspector('ai')
   run(t,j)
 }

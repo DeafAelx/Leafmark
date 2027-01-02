@@ -80,7 +80,7 @@ async function run(){
       await p.waitForFunction(()=>!!document.fullscreenElement && document.body.classList.contains('lm-focus'))
       await p.keyboard.press('Escape')
       await p.waitForFunction(()=>!document.fullscreenElement && !document.body.classList.contains('lm-focus'))
-      assert.ok(await p.locator('nav').isVisible())
+      assert.ok(await p.locator('#restoreSlot #toggleBars').isVisible())
     })
     await test('Команды и статистика выделения',async(p,editor,command)=>{
       await p.keyboard.insertText('Два слова')

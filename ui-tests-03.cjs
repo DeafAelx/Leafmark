@@ -44,7 +44,7 @@ async function spellWait(p, n, timeout = 12000) {
       assert.equal(await bars.count(), 0)
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
       assert.ok((await area.boundingBox()).height > before)
-      assert.ok(await p.locator('#tabs').isVisible() && await p.locator('#editTools').isVisible())
+      assert.ok(await p.locator('#tabs').isVisible() && await p.locator('#editTools').isHidden())
       await p.keyboard.insertText('Замена')
       assert.equal(await p.locator('.cm-content').innerText(), 'Замена')
       await p.keyboard.press('F8')
@@ -140,7 +140,7 @@ async function spellWait(p, n, timeout = 12000) {
       // Выбираем тёмную тему и режим «Тёмная тема»: черновик сразу виден, но не сохранён.
       await p.locator('#sec-appearance select').first().selectOption('dark'); await p.waitForTimeout(100)
       const bgDraft = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lm-editor-background').trim())
-      assert.notEqual(bgDraft, bg0); assert.equal(bgDraft, '#101A2C')
+      assert.notEqual(bgDraft, bg0); assert.equal(bgDraft, '#202126')
       // Отмена возвращает исходную светлую тему и ничего не пишет в настройки.
       await p.keyboard.press('Escape'); await p.waitForTimeout(100)
       assert.equal(await p.locator('#settings').isVisible(), false)
@@ -155,7 +155,7 @@ async function spellWait(p, n, timeout = 12000) {
       const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('leafmark.v1.settings.json')).appearance.mode)
       assert.equal(saved, 'dark')
       await p.reload(); await p.locator('.cm-content').first().waitFor(); await p.waitForTimeout(200)
-      assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lm-editor-background').trim()), '#101A2C')
+      assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lm-editor-background').trim()), '#202126')
       ok('settings: «Применить»/«ОК» сохраняют тему, она переживает перезагрузку')
       assert.deepEqual(errors, []); await ctx.close()
     }

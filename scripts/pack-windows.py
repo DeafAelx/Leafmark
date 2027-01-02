@@ -82,7 +82,7 @@ def package(args):
             dll=args.loader or args.exe.with_name("WebView2Loader.dll")
             shutil.copy(dll,app/"WebView2Loader.dll")
         for file in ("README.md","Add-OpenWith.cmd","Remove-OpenWith.cmd","openwith.ps1",
-                     "Example.md","Tasks.md","dictionaries/README.md",
+                     "Example.md","Tasks.md","icons/LICENSE-Lucide.txt","dictionaries/README.md",
                      *(str(p.relative_to(ROOT)) for p in (ROOT/"dictionaries").glob("LICENSE*"))):
             (app/file).parent.mkdir(exist_ok=True)
             shutil.copy(ROOT/file,app/file)
@@ -91,7 +91,8 @@ def package(args):
 Распакуйте ZIP полностью, желательно в папку с коротким путём. Запустите Leafmark.exe.
 Папка runtime должна остаться рядом с программой. Нужен Microsoft Edge WebView2 Runtime.
 Java и LanguageTool включены в архив. Грамматика проверяется локально после паузы.
-Щёлкните правой кнопкой по подчёркиванию или нажмите «Проверка текста» внизу.
+Щёлкните правой кнопкой по подчёркиванию или нажмите «Грамматика» внизу.
+Кнопка Markdown открывает исходник с подсветкой. F8 скрывает или возвращает панели.
 Shift+F6 — проверить грамматику. Ctrl+Z в редакторе — отменить замену.
 Настройки — Ctrl+,  ·  Команды — Ctrl+Shift+P  ·  Концентрация — F9 или Shift+F9.
 

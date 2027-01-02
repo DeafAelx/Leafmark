@@ -1,3 +1,4 @@
+import {sourceExtensions} from './source'
 import {EditorState,StateEffect,StateField,EditorSelection,Prec,Compartment,RangeSetBuilder,type Extension} from '@codemirror/state'
 import {EditorView,Decoration,WidgetType,keymap,highlightActiveLine,lineNumbers,GutterMarker,gutter,lineNumberGutter} from '@codemirror/view'
 import {history,historyKeymap,defaultKeymap,indentWithTab,invertedEffects,undo,redo} from '@codemirror/commands'
@@ -5,6 +6,7 @@ import {codeFolding,foldService,foldKeymap,foldEffect,unfoldEffect,foldedRanges,
 import {search,SearchQuery,setSearchQuery,findNext,findPrevious} from '@codemirror/search'
 import {parse} from './offline.js'
 export {undo,redo,findNext,findPrevious,unfoldAll,EditorView}
+const syntax=new Compartment()
 const setBreaks=StateEffect.define(), visual=StateEffect.define()
 const breaks=StateField.define({create:()=>[],update(old,tr){
  for(const e of tr.effects)if(e.is(setBreaks))return e.value
@@ -24,7 +26,9 @@ class Lead extends WidgetType{
 }
 
 function foldRange(t,doc,i) {
- const end=t.children[i]
+ let end=t.children[i]
+ // A blank line between a task and the next heading is not a subsection.
+ while(end>i&&!t.rows[end].raw.trim())end--
  return end>i ? {from:doc.line(i+1).to,to:doc.line(end+1).to} : null
 }
 
@@ -70,7 +74,7 @@ function decorate(t,doc,source,folds){
  const rows=parse(doc.toString()),all=[],atoms=[],depths=[];t.rows=rows;t.limits=[];t.children=[]
  const stack=[];for(let i=0;i<rows.length;i++){while(stack.length&&stack.at(-1)!==rows[i].parent)t.children[stack.pop()]=i-1;stack.push(i)}while(stack.length)t.children[stack.pop()]=rows.length-1
  rows.forEach((r,i)=>{
-  const l=doc.line(i+1),start=l.from,level=depths[i]=r.parent==null?0:depths[r.parent]+1
+  const l=doc.line(i+1),start=l.from,level=depths[i]=r.parent==null||rows[r.parent].level?0:depths[r.parent]+1
   const cuts=[],lim=t.limits[i]={a:start,b:l.to,cuts,coded:false}
   const range=foldRange(t,doc,i)
   if(range){
@@ -80,6 +84,7 @@ function decorate(t,doc,source,folds){
    all.push(Decoration.widget({widget,side:-1}).range(start))
   }
   if(source||r.kind==='raw'){if(!source)all.push(Decoration.line({class:'raw'}).range(start));return}
+  if(!l.length)all.push(Decoration.line({class:'lm-empty'}).range(start))
   const encoded=r.done&&r.raw.startsWith('<!-- leaf64:');const offset=r.done?r.raw.indexOf(r.prefix+r.body):0
   if(encoded||offset<0){
    all.push(Decoration.line({class:'done'}).range(start));const widget=new Lead(i,level,'check',true,r.body,t,true);
@@ -89,7 +94,7 @@ function decorate(t,doc,source,folds){
   const hide=(a,b,widget=null)=>{if(b<=a)return;const d=Decoration.replace(widget?{widget}:{}).range(a,b);all.push(d);atoms.push(d);cuts.push([a,b])}
   const mark=r.task?'check':r.kind==='ul'?'•':r.kind==='ol'?r.prefix.trim():''
   const lead=new Lead(i,level,mark,r.done,r.body,t)
-  if(lim.a>start)hide(start,lim.a,lead);else if(level)all.push(Decoration.widget({widget:lead,side:-1}).range(start))
+  if(lim.a>start)hide(start,lim.a,lead);else if(level&&l.length)all.push(Decoration.widget({widget:lead,side:-1}).range(start))
   hide(lim.b,l.to)
   all.push(Decoration.line({class:[r.done?'done':'',r.level?'heading h'+r.level:'',r.kind==='q'?'quote':''].join(' ')}).range(start))
   const pat=/(`)([^`\n]+)`|(\*\*|~~|__|\*|_)(.+?)\3|(<u>)(.+?)<\/u>|(\[)([^\]]+)\]\([^)]*\)/g
@@ -123,7 +128,7 @@ function boundary(t,dir){return v=>{
  const one=doc.line(left),two=doc.line(left+1),a=t.rows[left-1],b=t.rows[left]
  if(!one.length)return splice(v,one.from,two.from,'',one.from+(bounds(t,two).a-two.from))
  if(!two.length)return splice(v,one.to,two.from,'',bounds(t,one).b)
- if(a?.done||b?.done){if(bounds(t,one).coded||bounds(t,two).coded)return true;const leftEnd=bounds(t,one).b;return splice(v,leftEnd,two.to,b.body+(a.done?' done -->':''),leftEnd)}
+ if(a?.done||b?.done){if(bounds(t,one).coded||bounds(t,two).coded)return true;const leftEnd=bounds(t,one).b;return splice(v,leftEnd,two.to,b.body+(a.done&&a.raw.startsWith('<!--')?' done -->':''),leftEnd)}
  return splice(v,one.to,bounds(t,two).a,'')
 }}
 export function erase(t){const v=t.view,{doc,selection}=v.state,l=doc.lineAt(selection.main.head);if((t.source?l.text:t.rows[l.number-1]?.body||'').trim())return false
@@ -135,15 +140,33 @@ function enter(t){return v=>{
  if(s.head<=points[0])return splice(v,l.from,l.from,'\n',points[0]+1)
  if(s.head>=points.at(-1)){
   const at=['ul','ol'].includes(r.kind)?doc.line((t.children[l.number-1]??l.number-1)+1).to:l.to
-  let pre=['ul','ol','q'].includes(r.kind)?r.prefix:'';if(r.kind==='ol')pre=pre.replace(/\d+/,x=>String(+x+1));return splice(v,at,at,'\n'+pre)
+  let pre=['ul','ol','q'].includes(r.kind)?r.prefix.replace(/\[[xX]\]/,'[ ]'):'';if(r.kind==='ol')pre=pre.replace(/\d+/,x=>String(+x+1));return splice(v,at,at,'\n'+pre)
  }
- if(r.done){const z=bounds(t,l);return splice(v,s.head,z.b,' done -->\n'+r.prefix+doc.sliceString(s.head,z.b),s.head+10+r.prefix.length)}
- return splice(v,s.head,s.head,'\n'+(['ul','ol','q'].includes(r.kind)?r.prefix:''))
+ if(r.done&&r.raw.startsWith('<!--')){const z=bounds(t,l);return splice(v,s.head,z.b,' done -->\n'+r.prefix+doc.sliceString(s.head,z.b),s.head+10+r.prefix.length)}
+ return splice(v,s.head,s.head,'\n'+(['ul','ol','q'].includes(r.kind)?r.prefix.replace(/\[[xX]\]/,'[ ]'):''))
 }}
 
 /* ---------- Необязательные расширения 0.3.0 ----------
  * Создаются один раз на вкладку; изменения темы и полей идут через Compartment,
  * без пересоздания EditorState (§14 PERF-03, COLOR-14). */
+const suggestionEffect=StateEffect.define<{from:number,to:number}|undefined>()
+const suggestionMark=StateField.define({
+ create:()=>Decoration.none,
+ update(value,tr){
+  if(tr.docChanged)return Decoration.none
+  for(const e of tr.effects)if(e.is(suggestionEffect)){
+   const r=e.value
+   return r?Decoration.set([Decoration.mark({class:'lm-suggestion'}).range(r.from,r.to)]):Decoration.none
+  }
+  return value
+ },
+ provide:field=>EditorView.decorations.from(field)
+})
+export function markSuggestion(view:EditorView,range?:{from:number,to:number},scroll=false){
+ const effects:StateEffect<any>[]=[suggestionEffect.of(range)]
+ if(scroll&&range)effects.push(EditorView.scrollIntoView(range.from,{y:'center'}))
+ view.dispatch({effects})
+}
 const grammarEffect=StateEffect.define<readonly {from:number;to:number;message:string}[]>()
 const grammarMarks=StateField.define({
  create:()=>Decoration.none,
@@ -184,12 +207,12 @@ export function restoreAnchor(view:EditorView,a:{pos:number;offset:number}|null)
 export function createEditor(t,host,text,notify){
  const mode=StateField.define({create:()=>false,update:(a,tr)=>tr.effects.find(e=>e.is(visual))?.value??a})
  const decor=StateField.define({create:st=>decorate(t,st.doc,false,foldedRanges(st)),update:(x,tr)=>tr.docChanged||tr.effects.some(e=>e.is(visual)||e.is(foldEffect)||e.is(unfoldEffect))?decorate(t,tr.newDoc,tr.state.field(mode),foldedRanges(tr.state)):x,provide:f=>[EditorView.decorations.from(f,x=>x.ranges),EditorView.atomicRanges.of(v=>v.state.field(f).atomic)]})
- t.showSource=()=>{t.source=!t.source;t.view.dispatch({effects:visual.of(t.source)});host.classList.toggle('source',t.source);t.view.focus()}
+ t.showSource=()=>{t.source=!t.source;t.view.dispatch({effects:[visual.of(t.source),syntax.reconfigure(t.source?sourceExtensions:[])]});host.classList.toggle('source',t.source);t.view.focus()}
  const tabKey=out=>v=>{const s=v.state.selection.main,l=v.state.doc.lineAt(s.head),r=t.rows[l.number-1];if(t.source||!s.empty||!r||!['ul','ol','h'].includes(r.kind))return false;t.op(out?'outdent':'indent',l.number-1);return true}
  const keyList=[{key:'Alt-ArrowUp',run:()=>moveBlock(t,-1)},{key:'Alt-ArrowDown',run:()=>moveBlock(t,1)},{key:'Enter',run:enter(t)},{key:'Backspace',run:boundary(t,-1)},{key:'Delete',run:boundary(t,1)},{key:'Tab',run:tabKey(false),shift:tabKey(true)}]
  for(const dir of [-1,1])keyList.push({key:dir<0?'ArrowUp':'ArrowDown',run:goVertical(t,dir,false),shift:goVertical(t,dir,true)})
  // spellcheck="false" у contenteditable: при активном встроенном движке не должно быть двух конкурирующих подчёркиваний (§25.1).
- const state=EditorState.create({doc:normal(text),extensions:[mode,decor,breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),themeComp.of(t.themeExt||[]),spellComp.of(t.spellExt||[]),layoutComp.of(t.layoutExt||[]),spellMarks,grammarMarks,EditorView.contentAttributes.of({spellcheck:'false'}),history(),highlightActiveLine(),EditorView.editorAttributes.compute(['selection'],s=>s.selection.main.empty?{}:{class:'lm-selecting'}),EditorView.lineWrapping,search(),codeFolding({placeholderDOM:foldPlaceholder}),foldService.of((st,start)=>foldRange(t,st.doc,st.doc.lineAt(start).number-1)),keymap.of([...keyList,...foldKeymap,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
+ const state=EditorState.create({doc:normal(text),extensions:[mode,decor,syntax.of([]),breaks.init(()=>delimiters(text)),invertedEffects.of(tr=>tr.docChanged?[setBreaks.of(tr.startState.field(breaks))]:[]),themeComp.of(t.themeExt||[]),spellComp.of(t.spellExt||[]),layoutComp.of(t.layoutExt||[]),spellMarks,grammarMarks,suggestionMark,EditorView.contentAttributes.of({spellcheck:'false'}),history(),highlightActiveLine(),EditorView.editorAttributes.compute(['selection'],s=>s.selection.main.empty?{}:{class:'lm-selecting'}),EditorView.lineWrapping,search(),codeFolding({placeholderDOM:foldPlaceholder}),foldService.of((st,start)=>foldRange(t,st.doc,st.doc.lineAt(start).number-1)),keymap.of([...keyList,...foldKeymap,...historyKeymap,indentWithTab,...defaultKeymap]),EditorView.updateListener.of(u=>{if(u.docChanged||u.selectionSet){t.goal=null;notify(t,u.docChanged)}})]});return new EditorView({state,parent:host})
 }
 /** Move a selection or a whole task/heading branch without re-encoding Markdown. */
 export function moveBlock(t,dir:number){

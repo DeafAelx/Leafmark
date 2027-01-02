@@ -116,28 +116,28 @@ export interface ResolvedTheme { id: string; name: string; kind: ThemeKind; buil
 
 // Текущая палитра Leafmark Blue 0.2.0 (см. §23.1 ТЗ) как есть.
 const BLUE_LIGHT: Record<string, string> = {
-  'app.background': '#FFFFFF', 'app.surface': '#F2F6FC', 'app.surfaceAlt': '#E4EDFF', 'app.text': '#1D2C47', 'app.mutedText': '#62728B', 'app.border': '#DAE3F1', 'app.focusRing': '#245ACA',
-  'accent.background': '#255ED7', 'accent.text': '#FFFFFF', 'accent.hover': '#1E4DB8',
-  'selection.background': '#B7D3FF', 'selection.text': '#1D2C47',
-  'editor.background': '#FFFFFF', 'editor.text': '#1D2C47', 'editor.activeLine': '#E4EDFF80', 'editor.gutter': '#62728B', 'editor.indentGuide': '#DAE3F1', 'editor.heading': '#1D2C47', 'editor.link': '#245ACA', 'editor.inlineCode': '#1D54C4', 'editor.codeBlock': '#F2F6FC', 'editor.quote': '#62728B', 'editor.taskDone': '#62728B', 'editor.caret': '#245ACA', 'editor.marker': '#245ACA', 'editor.bold': '#1D2C47', 'editor.italic': '#1D2C47', 'editor.codeText': '#1D54C4', 'editor.bullet': '#245ACA',
-  'checkbox.border': '#62728B', 'checkbox.checked': '#417FEA',
+  'app.background': '#FFFFFF', 'app.surface': '#F2F6FC', 'app.surfaceAlt': '#E2EFFF', 'app.text': '#192333', 'app.mutedText': '#58677A', 'app.border': '#DCE3ED', 'app.focusRing': '#0867D8',
+  'accent.background': '#0867D8', 'accent.text': '#FFFFFF', 'accent.hover': '#1E4DB8',
+  'selection.background': '#B7D3FF', 'selection.text': '#192333',
+  'editor.background': '#FFFFFF', 'editor.text': '#273345', 'editor.activeLine': '#E2EFFF33', 'editor.gutter': '#58677A', 'editor.indentGuide': '#DCE3ED', 'editor.heading': '#192333', 'editor.link': '#0867D8', 'editor.inlineCode': '#1D54C4', 'editor.codeBlock': '#F2F6FC', 'editor.quote': '#273345', 'editor.taskDone': '#58677A', 'editor.caret': '#0867D8', 'editor.marker': '#0867D8', 'editor.bold': '#192333', 'editor.italic': '#192333', 'editor.codeText': '#1D54C4', 'editor.bullet': '#0867D8',
+  'checkbox.border': '#58677A', 'checkbox.checked': '#0867D8',
   'spell.error': '#D93025', 'spell.warning': '#B26A00',
   'search.match': '#FFC65C66', 'search.activeMatch': '#FFB329', 'search.activeText': '#1B2432',
   'status.background': '#F2F6FC', 'status.success': '#1E7B34', 'status.warning': '#B26A00', 'status.error': '#D93025',
-  'preview.background': '#FFFFFF', 'preview.text': '#1D2C47', 'preview.link': '#245ACA', 'preview.code': '#1D54C4', 'preview.quote': '#62728B', 'preview.tableBorder': '#DAE3F1', 'preview.heading': '#1D2C47', 'preview.taskDone': '#62728B',
-  'layout.paper': '#FFFFFF', 'layout.canvas': '#E9EEF5', 'layout.ruler': '#62728B', 'layout.guide': '#245ACA55', 'layout.origin': '#245ACA',
+  'preview.background': '#FFFFFF', 'preview.text': '#273345', 'preview.link': '#0867D8', 'preview.code': '#1D54C4', 'preview.quote': '#273345', 'preview.tableBorder': '#DCE3ED', 'preview.heading': '#192333', 'preview.taskDone': '#58677A',
+  'layout.paper': '#FFFFFF', 'layout.canvas': '#E9EEF5', 'layout.ruler': '#58677A', 'layout.guide': '#0867D855', 'layout.origin': '#0867D8',
 }
 const BLUE_DARK: Record<string, string> = {
   ...BLUE_LIGHT,
-  'app.background': '#101A2C', 'app.surface': '#16243B', 'app.surfaceAlt': '#233B61', 'app.text': '#E3EBFA', 'app.mutedText': '#9EB1CC', 'app.border': '#2B3F5D',
-  'accent.background': '#336DE2', 'accent.text': '#FFFFFF', 'accent.hover': '#4A80EC',
-  'selection.background': '#325785', 'selection.text': '#E3EBFA',
-  'editor.background': '#101A2C', 'editor.text': '#E3EBFA', 'editor.activeLine': '#233B6180', 'editor.gutter': '#9EB1CC', 'editor.indentGuide': '#2B3F5D', 'editor.heading': '#E3EBFA', 'editor.link': '#93BFFF', 'editor.inlineCode': '#93BFFF', 'editor.codeBlock': '#16243B', 'editor.quote': '#9EB1CC', 'editor.taskDone': '#9EB1CC', 'editor.caret': '#93BFFF', 'editor.marker': '#93BFFF', 'editor.codeText': '#93BFFF', 'editor.bullet': '#93BFFF',
-  'checkbox.border': '#9EB1CC', 'spell.error': '#FF7A90', 'spell.warning': '#F2B84B',
+  'app.background': '#202126', 'app.surface': '#1C1D22', 'app.surfaceAlt': '#39354F', 'app.text': '#F2F2F5', 'app.mutedText': '#ADB0BF', 'app.border': '#36383F',
+  'accent.background': '#B9ADFA', 'accent.text': '#231E38', 'app.focusRing': '#B9ADFA', 'editor.bold': '#F2F2F5', 'editor.italic': '#D3D4DC', 'checkbox.checked': '#B9ADFA', 'accent.hover': '#CFC6FF',
+  'selection.background': '#514C72', 'selection.text': '#F2F2F5',
+  'editor.background': '#202126', 'editor.text': '#D3D4DC', 'editor.activeLine': '#39354F40', 'editor.gutter': '#ADB0BF', 'editor.indentGuide': '#36383F', 'editor.heading': '#F2F2F5', 'editor.link': '#B9ADFA', 'editor.inlineCode': '#B9ADFA', 'editor.codeBlock': '#1C1D22', 'editor.quote': '#D3D4DC', 'editor.taskDone': '#ADB0BF', 'editor.caret': '#B9ADFA', 'editor.marker': '#B9ADFA', 'editor.codeText': '#B9ADFA', 'editor.bullet': '#B9ADFA',
+  'checkbox.border': '#ADB0BF', 'spell.error': '#FF7A90', 'spell.warning': '#F2B84B',
   'search.match': '#FFC65C55', 'search.activeMatch': '#C98A1A',
-  'status.background': '#16243B', 'status.success': '#5BD07A', 'status.warning': '#F2B84B', 'status.error': '#FF7A90',
-  'preview.background': '#101A2C', 'preview.text': '#E3EBFA', 'preview.link': '#93BFFF', 'preview.code': '#93BFFF', 'preview.quote': '#9EB1CC', 'preview.tableBorder': '#2B3F5D', 'preview.heading': '#E3EBFA', 'preview.taskDone': '#9EB1CC',
-  'layout.paper': '#101A2C', 'layout.canvas': '#0A1220', 'layout.ruler': '#9EB1CC', 'layout.guide': '#93BFFF66', 'layout.origin': '#93BFFF',
+  'status.background': '#1C1D22', 'status.success': '#5BD07A', 'status.warning': '#F2B84B', 'status.error': '#FF7A90',
+  'preview.background': '#202126', 'preview.text': '#D3D4DC', 'preview.link': '#B9ADFA', 'preview.code': '#B9ADFA', 'preview.quote': '#D3D4DC', 'preview.tableBorder': '#36383F', 'preview.heading': '#F2F2F5', 'preview.taskDone': '#ADB0BF',
+  'layout.paper': '#202126', 'layout.canvas': '#17181D', 'layout.ruler': '#ADB0BF', 'layout.guide': '#B9ADFA66', 'layout.origin': '#B9ADFA',
 }
 const NEUTRAL_LIGHT: Record<string, string> = {
   ...BLUE_LIGHT,
@@ -189,7 +189,7 @@ const HC_DARK: Record<string, string> = {
 
 export const BUILT_IN_THEMES: ThemeDef[] = [
   { schemaVersion: 1, id: 'leafmark-blue-light', name: 'Синяя светлая', kind: 'light', builtIn: true, tokens: BLUE_LIGHT },
-  { schemaVersion: 1, id: 'leafmark-blue-dark', name: 'Синяя тёмная', kind: 'dark', builtIn: true, tokens: BLUE_DARK },
+  { schemaVersion: 1, id: 'leafmark-blue-dark', name: 'Графитовая тёмная', kind: 'dark', builtIn: true, tokens: BLUE_DARK },
   { schemaVersion: 1, id: 'neutral-light', name: 'Нейтральная светлая', kind: 'light', builtIn: true, tokens: NEUTRAL_LIGHT },
   { schemaVersion: 1, id: 'neutral-dark', name: 'Нейтральная тёмная', kind: 'dark', builtIn: true, tokens: NEUTRAL_DARK },
   { schemaVersion: 1, id: 'hc-light', name: 'Высокий контраст (светлая)', kind: 'light', builtIn: true, tokens: HC_LIGHT },

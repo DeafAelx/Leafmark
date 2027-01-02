@@ -45,16 +45,16 @@ test('built-in themes are complete and pass validation', () => {
   }
 })
 
-test('baseline palette matches 0.2.0 mapping (§23.1)', () => {
+test('Fluent and graphite palettes', () => {
   const l = resolveTheme(BUILT_IN_THEMES[0]), d = resolveTheme(BUILT_IN_THEMES[1])
   assert.equal(l.tokens['app.background'], '#FFFFFF'); assert.equal(l.tokens['app.surface'], '#F2F6FC')
-  assert.equal(l.tokens['app.text'], '#1D2C47'); assert.equal(l.tokens['app.mutedText'], '#62728B')
-  assert.equal(l.tokens['app.border'], '#DAE3F1'); assert.equal(l.tokens['app.surfaceAlt'], '#E4EDFF')
-  assert.equal(l.tokens['accent.background'], '#255ED7'); assert.equal(l.tokens['selection.background'], '#B7D3FF')
-  assert.equal(d.tokens['app.background'], '#101A2C'); assert.equal(d.tokens['app.surface'], '#16243B')
-  assert.equal(d.tokens['app.text'], '#E3EBFA'); assert.equal(d.tokens['app.mutedText'], '#9EB1CC')
-  assert.equal(d.tokens['app.border'], '#2B3F5D'); assert.equal(d.tokens['app.surfaceAlt'], '#233B61')
-  assert.equal(d.tokens['accent.background'], '#336DE2'); assert.equal(d.tokens['selection.background'], '#325785')
+  assert.equal(l.tokens['app.text'], '#192333'); assert.equal(l.tokens['app.mutedText'], '#58677A')
+  assert.equal(l.tokens['app.border'], '#DCE3ED'); assert.equal(l.tokens['app.surfaceAlt'], '#E2EFFF')
+  assert.equal(l.tokens['accent.background'], '#0867D8'); assert.equal(l.tokens['selection.background'], '#B7D3FF')
+  assert.equal(d.tokens['app.background'], '#202126'); assert.equal(d.tokens['app.surface'], '#1C1D22')
+  assert.equal(d.tokens['app.text'], '#F2F2F5'); assert.equal(d.tokens['app.mutedText'], '#ADB0BF')
+  assert.equal(d.tokens['app.border'], '#36383F'); assert.equal(d.tokens['app.surfaceAlt'], '#39354F')
+  assert.equal(d.tokens['accent.background'], '#B9ADFA'); assert.equal(d.tokens['selection.background'], '#514C72')
 })
 
 test('presets: essential pairs meet their contrast minimums', () => {
@@ -75,10 +75,10 @@ test('custom theme: extends, preview link, override isolation', () => {
   if (!v.ok) return
   const r = resolveTheme(v.value)
   assert.equal(r.tokens['app.background'], '#0B1220')
-  assert.equal(r.tokens['editor.background'], '#101A2C') // не задан — из пресета
+  assert.equal(r.tokens['editor.background'], '#202126') // не задан — из пресета
   // preview.link связан с editor.link, preview.background — с editor.background, который не менялся
-  assert.equal(r.tokens['preview.background'], '#101A2C')
-  assert.equal(r.tokens['app.surface'], '#16243B')
+  assert.equal(r.tokens['preview.background'], '#202126')
+  assert.equal(r.tokens['app.surface'], '#1C1D22')
   // Явное значение preview не затирается связью
   const v2 = validateTheme({ schemaVersion: 1, id: 'paper', name: 'Paper', kind: 'light', extends: 'leafmark-blue-light', tokens: { 'preview.background': '#FFF8E7' } })
   assert.ok(v2.ok); if (!v2.ok) return

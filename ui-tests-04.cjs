@@ -71,9 +71,69 @@ async function run(folder,withAI){
     const editor=p.locator('.cm-content').first()
     const result=()=>p.evaluate(()=>window.__lm.M.cur.text.replace(/\r/g,''))
     const text=async s=>{await editor.focus();await p.keyboard.press('Control+a');await p.keyboard.insertText(s)}
-    const button=name=>p.locator('#review').getByRole('button',{name,exact:true})
+    const button=name=>p.locator('#review:visible,#inspector:visible').getByRole('button',{name,exact:true})
     const escape=()=>p.keyboard.press('Escape')
     const count=cmd=>p.evaluate(c=>window.calls.filter(x=>x.cmd===c).length,cmd)
+    // Real editor content and selection must survive panel and syntax changes.
+    const markdown='# Выходные\n\n## Маршрут\n\n**Суббота.** Текст\n\n> Цитата\n\n- [x] Билеты\n- [X] Домик\n- [ ] Карта\n\n[Ссылка](https://example.test/)\n\n'+'Нет разметки в '+String.fromCharCode(96)+'**коде**'+String.fromCharCode(96)
+    await text(markdown)
+    assert.equal(await p.locator('#taskTotal').textContent(),'2 из 3')
+    await p.locator('.headingLink').nth(1).click()
+    const stripe=()=>p.locator('.headingLink[aria-current]').evaluate(b=>{
+      const s=getComputedStyle(b,'::after')
+      return [s.left,s.width,s.top,s.bottom]
+    })
+    assert.deepEqual(await stripe(),['15px','2px','8px','8px'])
+    await p.locator('#theme [data-icon=moon]').click()
+    assert.deepEqual(await stripe(),['15px','2px','8px','8px'])
+    await p.locator('#source').click()
+    for(const [selector,expected] of [['.md-heading','# Выходные'],['.md-strong','**Суббота.**'],['.md-quote','>'],['.md-list','-'],['.md-url','https://example.test/']]){
+      await p.locator(selector).first().waitFor()
+      assert.equal(await p.locator(selector).first().textContent(),expected)
+    }
+    assert.equal(await p.locator('.md-strong').count(),1)
+    const color=()=>p.locator('.md-strong').evaluate(el=>getComputedStyle(el).color)
+    assert.equal(await color(),'rgb(86, 156, 214)')
+    await p.locator('#theme [data-icon=sun]').click()
+    assert.equal(await color(),'rgb(4, 81, 165)')
+    assert.equal(await result(),markdown)
+    await p.locator('#source').click()
+    assert.equal(await p.locator('.md-strong').count(),0)
+    assert.equal(await result(),markdown)
+    await p.locator('#checkText').click()
+    for(const width of [1600,1360,1280,1220,1171,1111,1001,960,801,760,680]){
+      await p.setViewportSize({width,height:760})
+      assert.deepEqual(await p.evaluate(()=>['#mainBar','#strip','#inspector','#statusBar','section'].filter(x=>{
+        const el=document.querySelector(x)
+        return el.scrollWidth>el.clientWidth
+      })),[],'Переполнение при ширине '+width)
+      assert.ok(await p.evaluate(()=>{
+        const aside=document.querySelector('aside').getBoundingClientRect()
+        const text=document.querySelector('#workspace').getBoundingClientRect()
+        return aside.right<=text.left
+      }))
+    }
+    await p.keyboard.press('F8')
+    const restore=await p.locator('#restoreSlot #toggleBars').boundingBox()
+    const close=await p.locator('#closeInspector').boundingBox()
+    assert.ok(restore.y+restore.height<=close.y)
+    await p.locator('#closeInspector').click()
+    await p.locator('#toggleBars').click()
+    await p.setViewportSize({width:1150,height:760})
+    assert.equal(await result(),markdown)
+    assert.equal(await count('ai_cloud'),0)
+    console.log('PASS оглавление, исходник Markdown, две темы, панели и F8')
+    await p.locator('#addTab').click()
+    await p.locator('#checkText').click()
+    await p.setViewportSize({width:680,height:460})
+    await p.waitForFunction(()=>{
+      const t=window.__lm.M.cur
+      return t.layoutInfo.paneW===t.view.scrollDOM.clientWidth&&t.layoutInfo.width>=260&&t.layoutInfo.paneW<400
+    })
+    await p.locator('#closeInspector').click()
+    await p.keyboard.press('Control+w')
+    await p.setViewportSize({width:1150,height:760})
+    await p.waitForFunction(()=>window.__lm.M.tabs.length===1)
     const sample='Мне нравиться эта книга.\n\nХочу нравиться всем.\n\nЭто это это пример.\n\n'+String.fromCharCode(96)+'Мне нравиться эта книга.'+String.fromCharCode(96)
     await text(sample)
     const mistake=p.locator('.lm-grammar').filter({hasText:'нравиться'})
@@ -119,8 +179,13 @@ async function run(folder,withAI){
     assert.equal(await mistake.count(),0)
     await p.keyboard.press('Shift+F6')
     await button('нравится').waitFor()
-    if(process.env.LEAFMARK_SHOTS)await p.locator('#review').screenshot({path:folder+'/check.png'})
-    assert.equal(await button('Проверить через API').count(),Number(withAI))
+    if(process.env.LEAFMARK_SHOTS)await p.locator('#inspector').screenshot({path:folder+'/check.png'})
+    assert.equal(await p.locator('#aiTab').isVisible(),withAI)
+    if(withAI){
+      await p.locator('#aiTab').click()
+      assert.equal(await button('Проверить через API').count(),1)
+      assert.equal(await count('ai_cloud'),0)
+    }
     await escape()
     console.log('PASS',folder,'ручная проверка и разделение сборок')
     if(withAI){
@@ -138,6 +203,10 @@ async function run(folder,withAI){
       assert.equal(args.endpoint,'https://example.test/v1')
       assert.equal(args.key,undefined)
       await status.click()
+      assert.equal(await p.locator('.lm-suggestion').textContent(),'штука')
+      await p.locator('.scopeLine button').last().click()
+      assert.equal(await p.locator('.lm-suggestion').textContent(),'очень хорошая')
+      await p.locator('.scopeLine button').first().click()
       await button('Применить').first().click()
       await button('Применить').click()
       await escape()
@@ -149,16 +218,16 @@ async function run(folder,withAI){
         t.dispatch({selection:{anchor:i,head:i+5}})
         window.edits=[{before:'нет в тексте',after:'лишнее',why:'<img src=x>'}]
       })
-      await p.locator('#grammarStatus').click()
-      await button('Проверить через API').click()
+      await p.locator('#aiStatus').click()
+      await button('Проверить снова через API').click()
       await phase('done')
       await status.click()
       await p.getByText(/только вручную/).waitFor()
       assert.equal(await button('Применить').count(),0)
-      assert.equal(await p.locator('#review img').count(),0)
+      assert.equal(await p.locator('#inspector img').count(),0)
       assert.equal(await p.evaluate(()=>window.calls.filter(c=>c.cmd==='ai_cloud').at(-1).args.text),'книга')
       await escape()
-      await p.locator('#grammarStatus').click()
+      await p.locator('#aiStatus').click()
       await button('GigaChat · локально').click()
       await phase('done')
       assert.equal(await count('ai_local'),1)

@@ -185,6 +185,13 @@ function palette(){
     ['Настройки','Ctrl+,',click('settingsBtn')],
     [$('#mainBar').hidden?'Показать панели':'Скрыть панели','F8',click('toggleBars')],
     [M.side?'Скрыть оглавление':'Закрепить оглавление','',click('side')],
+    [$('#landscape').hidden?'Показать пейзаж в оглавлении':'Скрыть пейзаж в оглавлении','',()=>{
+      const lake=$('#landscape')
+      lake.hidden=!lake.hidden
+      try{localStorage.setItem('leafmark.landscape',lake.hidden?'off':'on')}catch{}
+    }],
+    ['Копировать весь Markdown','Ctrl+Shift+C',click('all')],
+    ['Исходник Markdown','',click('source')],
     ['Создать документ','Ctrl+N',click('fresh')],['Открыть файл','Ctrl+O',click('openDoc')],
     ['Сохранить','Ctrl+S',click('save')],['Сохранить копию','Ctrl+Shift+S',click('copy')],
     ['Поиск по документу','Ctrl+F',click('find')],
@@ -253,7 +260,7 @@ export function workspaceKeys(e:KeyboardEvent){
 }
 export function initWorkspace(){
   $('#commands').onclick=palette
-  $('#pos').onclick=statistics
+  $('#metrics').onclick=$('#pos').onclick=statistics
   $('#count').onclick=tasks
   $('#resumeTabs').onclick=resumePending
   $('#actionClose').onclick=()=>$('#actions').close()
@@ -262,7 +269,7 @@ export function initWorkspace(){
     const r=$('#actions').getBoundingClientRect()
     if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('#actions').close()
   }
-  $('#focusExit').onclick=()=>focusToggle(false)
+  $('#focusMode').onclick=$('#focusExit').onclick=()=>focusToggle(false)
   document.addEventListener('fullscreenchange',()=>{
     if(full&&!document.fullscreenElement&&!native){full=false;setFocusMode(false)}
   })
