@@ -1,0 +1,105 @@
+name: Windows release
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag (for example v0.4.0)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - id: version
+        name: Validate release tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ($env:TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected vX.Y.Z' }
+          "tag=$env:TAG" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.version.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check version and prepare Rust
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $version = $env:TAG.Substring(1)
+          foreach ($file in 'package.json','tauri.conf.json') {
+            if ((Get-Content $file -Raw | ConvertFrom-Json).version -ne $version) { throw "Wrong version in $file" }
+          }
+          rustup default stable-x86_64-pc-windows-msvc
+      - name: Build and verify both Windows packages
+        shell: cmd
+        run: call build.cmd
+      - name: Run editor tests and calculate SHA-256
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          node tests.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/run-unit.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          $version = $env:TAG.Substring(1)
+          New-Item -ItemType Directory -Path packages | Out-Null
+          foreach ($edition in 'Stable','AI') {
+            $name = "Leafmark-$version-$edition-Windows-x64.zip"
+            $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name" >> packages/SHA256SUMS.txt
+            Move-Item $name packages/
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: packages/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+      - name: Publish complete release
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          version=${TAG#v}
+          if gh release view "$TAG" --json isDraft --jq .isDraft > draft; then
+            grep -qx true draft || { echo "Release already published"; exit 1; }
+          else
+            gh release create "$TAG" --verify-tag --draft --title "Leafmark $version — Windows x64" \
+              --notes 'Скачайте ZIP Stable (без ИИ) или AI (с поддержкой ИИ). Распакуйте архив целиком и запустите Leafmark.exe. Требуется WebView2 Runtime.'
+          fi
+          gh release upload "$TAG" "Leafmark-$version-Stable-Windows-x64.zip" "Leafmark-$version-AI-Windows-x64.zip" SHA256SUMS.txt --clobber
+          gh release edit "$TAG" --draft=false
