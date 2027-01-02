@@ -49,6 +49,20 @@ jobs:
             if ((Get-Content $file -Raw | ConvertFrom-Json).version -ne $version) { throw "Wrong version in $file" }
           }
           rustup default stable-x86_64-pc-windows-msvc
+      # LanguageTool rejects requests from the Python downloader in v0.4.0.
+      # Pre-fill the packager cache, checking every digest before running Rust.
+      - name: Download and verify Windows dependencies
+        shell: python
+        run: |
+          import runpy, subprocess
+          packaging = runpy.run_path("scripts/pack-windows.py")
+          cache = packaging["CACHE"]
+          cache.mkdir(parents=True, exist_ok=True)
+          for name, (url, _) in packaging["ASSETS"].items():
+              print("Downloading", name, flush=True)
+              subprocess.run(["curl.exe", "--fail", "--location", "--silent", "--show-error",
+                              "--retry", "3", "--max-time", "300", "--output", cache / name, url], check=True)
+              packaging["asset"](name)
       - name: Build and verify both Windows packages
         shell: cmd
         run: call build.cmd
