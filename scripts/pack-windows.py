@@ -3,7 +3,6 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from hashlib import file_digest
 from subprocess import run
-from urllib.request import urlopen
 import argparse, json, os, shutil, tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,8 +31,10 @@ def asset(name):
     target = CACHE / name
     source = target if target.exists() else target.with_suffix(".part")
     if source != target:
-        with urlopen(url, timeout=120) as response, source.open("wb") as out:
-            shutil.copyfileobj(response, out)
+        # LanguageTool may reject urllib downloads with HTTP 403.
+        run(["curl.exe" if os.name == "nt" else "curl", "--fail", "--location",
+             "--silent", "--show-error", "--retry", "3", "--max-time", "300",
+             "--output", source, url], check=True)
     with source.open("rb") as f:
         if file_digest(f,"sha256").hexdigest() != digest:
             raise ValueError(f"SHA-256 mismatch: {source}")
